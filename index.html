@@ -237,6 +237,10 @@
       .webbar .spacer { flex: 1; }
       .webbar button { border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 8px; padding: 6px 12px; font-weight: 700; font-size: 12.5px; min-height: 34px; }
       .webframe { flex: 1; border: none; width: 100%; background: #fff; }
+      .webblocked { flex: 1; display: grid; place-items: center; padding: 28px 18px; background: var(--surface-2); }
+      .webblocked .wb-in { max-width: 520px; text-align: center; }
+      .webblocked h2 { margin: 0 0 8px; font-size: 20px; font-weight: 800; }
+      .webblocked p { margin: 0 0 16px; font-size: 14.5px; line-height: 1.55; color: var(--ink-2); }
       .webnote { padding: 10px 14px; font-size: 12.5px; color: var(--muted); background: var(--surface-2); border-top: 1px solid var(--line); }
 
       /* ---------- Answer view ---------- */
@@ -652,6 +656,13 @@
       return /^[^\s]+\.[a-z]{2,}([/?#].*)?$/i.test(s);
     }
 
+    function showRiskyModal(url, analysis) {
+      pendingRisky = { url: url, analysis: analysis };
+      $("modal-desc").textContent = "Ce lien est signalé risqué — l'ouvrir quand même ? Le Bouclier Zeta a relevé des signaux sérieux sur cette adresse (score de risque " + analysis.score + "/100). Un site d'hameçonnage peut voler vos identifiants ou vos moyens de paiement.";
+      $("modal-checks").innerHTML = checksHtml(analysis.checks.filter(function (c) { return c.level !== "ok"; }));
+      $("modal-scrim").classList.add("open");
+    }
+
     function navigate(rawInput, opts) {
       opts = opts || {};
       var input = (rawInput || "").trim();
@@ -672,10 +683,7 @@
         updateCounters(); renderDrawerReport();
         if (a.level === "bad" && protections.blockRisky && !opts.force) {
           counters.alerts++; updateCounters();
-          pendingRisky = { url: finalUrl, analysis: a };
-          $("modal-desc").textContent = "Le Bouclier Zeta a relevé des signaux sérieux sur cette adresse (score de risque " + a.score + "/100). Un site d'hameçonnage peut voler vos identifiants ou vos moyens de paiement.";
-          $("modal-checks").innerHTML = checksHtml(a.checks.filter(function (c) { return c.level !== "ok"; }));
-          $("modal-scrim").classList.add("open");
+          showRiskyModal(finalUrl, a);
           return;
         }
         if (upgraded) toast("Connexion forcée en HTTPS par le Bouclier Zeta.");
@@ -710,15 +718,9 @@
       var inflight = { entries: [entry] };
       inflightAsks[askKey] = inflight;
 
-      var payloads = [
-        { question: query, mode: "search" },
-        { question: query },
-        { prompt: query },
-        { query: query },
-        { message: query },
-        { text: query }
-      ];
-      /* Total budget: 8 s for the whole chain, enforced with AbortController. */
+      /* Un seul POST par question, directement au format actuel du
+         serveur : {prompt: query}. Aucune autre forme n'est essayée. */
+      /* Budget total : 8 s pour la requête, via AbortController. */
       var controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
       var finished = false;
       var budgetTimer = setTimeout(function () {
@@ -755,53 +757,67 @@
         var cur = curEntry(activeTab());
         if (inflight.entries.indexOf(cur) > -1) render();
       }
-      var i = 0;
-      function attempt() {
+      var opts = {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: query })
+      };
+      if (controller) opts.signal = controller.signal;
+      fetch(GATEWAY + "/api/omega/ask", opts).then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { status: r.status, json: j }; }); })
+      .then(function (res) {
         if (finished) return;
-        if (i >= payloads.length) { finishError(); return; }
-        var opts = {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payloads[i++])
-        };
-        if (controller) opts.signal = controller.signal;
-        fetch(GATEWAY + "/api/omega/ask", opts).then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { status: r.status, json: j }; }); })
-        .then(function (res) {
-          if (finished) return;
-          var j = res.json || {};
-          if (j.error) { attempt(); return; }
-          var ans = j.answer || j.response || j.text || j.result || j.message || j.output || (j.data && (j.data.answer || j.data.text)) || null;
-          if (!ans && res.status >= 400) { attempt(); return; }
-          if (!ans) { attempt(); return; }
-          var src = j.sources || j.citations || (j.data && j.data.sources) || [];
-          finishDone(ans, src);
-        })
-        .catch(function (err) {
-          if (finished) return;
-          if (err && err.name === "AbortError") { finishError(); return; }
-          attempt();
-        });
-      }
-      attempt();
+        var j = res.json || {};
+        var ans = j.error ? null : (j.answer || j.response || j.text || j.result || j.message || j.output || (j.data && (j.data.answer || j.data.text)) || null);
+        if (!ans) { finishError(); return; }
+        var src = j.sources || j.citations || (j.data && j.data.sources) || [];
+        finishDone(ans, src);
+      })
+      .catch(function () {
+        if (finished) return;
+        finishError();
+      });
     }
 
-    var MARKET_KEYS = [
-      { ids: ["sp500"], words: ["s&p", "sp500", "s&p 500"] },
-      { ids: ["nasdaq"], words: ["nasdaq"] },
-      { ids: ["dow"], words: ["dow jones", "dow"] },
-      { ids: ["cac40"], words: ["cac"] },
-      { ids: ["dax"], words: ["dax"] },
-      { ids: ["gold"], words: ["or", "gold"] },
-      { ids: ["eurusd"], words: ["eur/usd", "euro dollar", "euro"] },
-      { ids: ["brent", "wti"], words: ["pétrole", "petrole", "brent", "baril"] },
-      { ids: ["nikkei225"], words: ["nikkei"] },
-      { ids: ["ftse100"], words: ["ftse"] }
-    ];
-    function fmtVal(q) {
-      var v = q.value;
-      var dec = q.unit === "taux" ? 4 : 2;
-      return v.toLocaleString("fr-FR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    /* Format actuel du serveur (v1.2.1) : chaque cours est identifié par
+       son symbol et son label, avec price et previousClose — il n'y a plus
+       d'ids fixes (sp500, nasdaq, gold…). La variation est recalculée
+       depuis price / previousClose. */
+    function normQuote(q) {
+      if (!q) return null;
+      var price = typeof q.price === "number" ? q.price : null;
+      if (price == null) return null;
+      var prev = typeof q.previousClose === "number" ? q.previousClose : null;
+      var chg = typeof q.changePercent === "number" ? q.changePercent : (prev ? (price - prev) / prev * 100 : 0);
+      return { symbol: q.symbol || "", label: q.label || q.symbol || "", price: price, changePercent: chg, currency: q.currency || "" };
     }
+    function findQuote(pats, labelExact) {
+      if (!quotesCache || !quotesCache.data || !Array.isArray(quotesCache.data.quotes)) return null;
+      for (var i = 0; i < quotesCache.data.quotes.length; i++) {
+        var raw = quotesCache.data.quotes[i];
+        var nq = normQuote(raw);
+        if (!nq) continue;
+        if (labelExact && nq.label.trim().toLowerCase() === labelExact) return nq;
+        var hay = (nq.symbol + " " + nq.label).toLowerCase();
+        for (var p = 0; p < pats.length; p++) { if (hay.indexOf(pats[p]) > -1) return nq; }
+      }
+      return null;
+    }
+    function fmtPrice(nq) {
+      var dec = /eur\/usd|eurusd/i.test(nq.symbol + " " + nq.label) ? 4 : 2;
+      return nq.price.toLocaleString("fr-FR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    }
+    var MARKET_KEYS = [
+      { pats: ["s&p", "sp500", "gspc", "spx"], words: ["s&p", "sp500", "s&p 500"] },
+      { pats: ["nasdaq", "ixic", "ndx"], words: ["nasdaq"] },
+      { pats: ["dow", "dji"], words: ["dow jones", "dow"] },
+      { pats: ["cac"], words: ["cac"] },
+      { pats: ["dax"], words: ["dax"] },
+      { pats: ["xau", "gold", "gc=f", "gc"], labelExact: "or", words: ["or", "gold"] },
+      { pats: ["eur/usd", "eurusd"], words: ["eur/usd", "euro dollar", "euro"] },
+      { pats: ["brent", "wti", "cl=f", "bz=f"], words: ["pétrole", "petrole", "brent", "baril"] },
+      { pats: ["nikkei", "n225"], words: ["nikkei"] },
+      { pats: ["ftse"], words: ["ftse"] }
+    ];
     function localMarketAnswer(query) {
       if (!quotesCache || !quotesCache.data) return null;
       if (quotesLastFetchFailed) return null;
@@ -812,13 +828,10 @@
       for (var k = 0; k < MARKET_KEYS.length; k++) {
         var hit = MARKET_KEYS[k].words.some(function (w) { return q.indexOf(w) > -1; });
         if (!hit) continue;
-        var lines = [];
-        MARKET_KEYS[k].ids.forEach(function (id) {
-          var quote = quotesCache.data.quotes.find(function (x) { return x.id === id; });
-          if (quote) lines.push(quote.label + " : " + fmtVal(quote) + " " + (quote.unit === "points" ? "points" : quote.unit) + " (" + (quote.changePercent >= 0 ? "+" : "") + quote.changePercent.toFixed(2).replace(".", ",") + " % sur la séance)");
-        });
-        if (lines.length) {
-          return { lines: lines, stamp: quotesCache.data.fetchedAt, source: quotesCache.data.sources };
+        var quote = findQuote(MARKET_KEYS[k].pats, MARKET_KEYS[k].labelExact);
+        if (quote) {
+          var line = quote.label + " : " + fmtPrice(quote) + (quote.currency ? " " + quote.currency : "") + " (" + (quote.changePercent >= 0 ? "+" : "") + quote.changePercent.toFixed(2).replace(".", ",") + " % sur la séance)";
+          return { lines: [line], stamp: quotesCache.data.fetchedAt || quotesCache.at, source: quotesCache.data.sources || "serveur Fame" };
         }
       }
       return null;
@@ -838,6 +851,22 @@
         function (r) { clearTimeout(timer); return r; },
         function (err) { clearTimeout(timer); throw err; }
       );
+    }
+    /* Les derniers cours reçus sont conservés sur l'appareil
+       (localStorage) pour rester affichables hors-ligne, avec leur date. */
+    var QUOTES_LS_KEY = "zeta-quotes-v1";
+    function persistQuotes() {
+      try { if (quotesCache) localStorage.setItem(QUOTES_LS_KEY, JSON.stringify(quotesCache)); } catch (e) {}
+    }
+    function restoreQuotes() {
+      try {
+        var raw = localStorage.getItem(QUOTES_LS_KEY);
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.data && Array.isArray(parsed.data.quotes) && parsed.data.quotes.length && typeof parsed.at === "number") {
+          quotesCache = parsed;
+        }
+      } catch (e) {}
     }
     function fetchQuotes(force) {
       if (document.hidden) return;
@@ -863,9 +892,10 @@
         })
         .then(function (j) {
           if (settled) return;
-          if (!j || !j.quotes) throw new Error("bad payload");
+          if (!j || !Array.isArray(j.quotes) || !j.quotes.length) throw new Error("bad payload");
           settle();
           quotesCache = { data: j, at: Date.now() }; quotesLastFetchFailed = false; quotesError = false;
+          persistQuotes();
           var t = activeTab(); if (t && curEntry(t).kind === "home") render();
         })
         .catch(function () {
@@ -879,8 +909,8 @@
     function fetchCapabilities() {
       if (capsCache && (Date.now() - capsCache.at < 300000)) { renderGateway(); return; }
       Promise.all([
-        fetchWithTimeout(GATEWAY + "/api/health", 8000).then(function (r) { return r.json(); }).catch(function () { return null; }),
-        fetchWithTimeout(GATEWAY + "/api/omega/capabilities", 8000).then(function (r) { return r.json(); }).catch(function () { return null; })
+        fetchWithTimeout(GATEWAY + "/api/health", 8000).then(function (r) { return r.json(); }).then(function (j) { return (j && (j.status || j.service)) ? j : null; }).catch(function () { return null; }),
+        fetchWithTimeout(GATEWAY + "/api/omega/capabilities", 8000).then(function (r) { return r.json(); }).then(function (j) { return (j && j.capabilities) ? j : null; }).catch(function () { return null; })
       ]).then(function (res) {
         capsCache = { data: { health: res[0], caps: res[1] }, at: Date.now() };
         renderGateway();
@@ -896,13 +926,31 @@
     }
     function renderGateway() {
       var box = $("drawer-gateway");
-      if (!capsCache || !capsCache.data || !capsCache.data.caps) {
-        box.innerHTML = '<p class="mini">Serveur injoignable pour le moment. Nouvel essai automatique à la prochaine ouverture du Bouclier.</p>';
+      if (!capsCache || !capsCache.data) {
+        box.innerHTML = '<p class="mini">Interrogation du serveur…</p>';
         return;
       }
       var h = capsCache.data.health;
-      var html = '<div class="gw-row"><span class="gw-label">fame-server.thastevefame.workers.dev<span class="gw-detail">' + (h ? "Service « " + esc(h.service) + " » · redémarré il y a " + Math.round(h.uptimeSeconds / 60) + " min · horloge serveur : " + new Date(h.timestamp).toLocaleTimeString("fr-FR") : "Serveur injoignable — santé non confirmée") + '</span></span><span class="pill ' + (h && h.status === "ok" ? "live" : "off") + '">' + (h ? "En ligne" : "Injoignable") + "</span></div>";
-      var caps = capsCache.data.caps.capabilities || {};
+      var capsData = capsCache.data.caps;
+      /* « Serveur injoignable » seulement si /api/health ET l'endpoint des
+         capacités n'ont rien renvoyé. Si /api/health répond, le serveur est
+         joint : un endpoint capacités absent est signalé comme tel. */
+      if (!h && !capsData) {
+        box.innerHTML = '<p class="mini">Serveur injoignable pour le moment : ni /api/health ni l\'endpoint des capacités n\'ont répondu. Nouvel essai automatique à la prochaine ouverture du Bouclier.</p>';
+        return;
+      }
+      var html = "";
+      if (h) {
+        var stamp = h.time || h.timestamp;
+        var when = stamp ? new Date(stamp).toLocaleString("fr-FR") : "heure non fournie par le serveur";
+        html += '<div class="gw-row"><span class="gw-label">fame-server.thastevefame.workers.dev<span class="gw-detail">Service « ' + esc(h.service || "fame-server") + " » · horloge serveur : " + esc(when) + '</span></span><span class="pill ' + (h.status === "ok" ? "live" : "off") + '">' + (h.status === "ok" ? "En ligne" : "Répond") + "</span></div>";
+      }
+      if (!capsData) {
+        html += '<p class="mini" style="margin-top:8px">Le serveur répond, mais l\'endpoint des capacités (/api/omega/capabilities) est absent ou en erreur : la liste des capacités ne peut pas être affichée pour le moment.</p>';
+        box.innerHTML = html;
+        return;
+      }
+      var caps = capsData.capabilities || {};
       Object.keys(caps).forEach(function (key) {
         var c = caps[key];
         var isLive = c.status === "live";
@@ -963,7 +1011,7 @@
       { name: "WB1", role: "Banque via PayPal : les fonds restent chez PayPal, intérêts calculés depuis le surplus des frais d'abonnements Fame Software, options auto-invest via MarketPulse affichées mais inactives", letter: "W" },
       { name: "MarketPulse", role: "Marchés en réel uniquement — cours en direct via le serveur, objectif +20 % non garanti, connexion d'échange non active : aucun ordre réel envoyé", letter: "M" },
       { name: "Bunkers OS", role: "Navigateur sécurisé mis à jour le 2 décembre 2026 — analyse de lien locale, Bouclier par session, accès aux 5 autres applications via OMEGA AI", letter: "Z", here: true, best: "9/10", bestSrc: "Perplexity et ChatGPT, ronde R8" },
-      { name: "Relay", role: "Messagerie unifiée pour chaque client — ses propres fils et contacts, rien de partagé entre clients. Dernière de la séquence de mise à jour en cours", letter: "R" }
+      { name: "Relay", role: "Messagerie unifiée pour chaque client — ses propres fils et contacts, rien de partagé entre clients.", letter: "R" }
     ];
     var SUGGESTIONS = ["Quel est le cours de l'or ?", "Comment repérer un site d'hameçonnage ?", "Quel est le cours du S&P 500 ?", "Pourquoi le HTTPS protège-t-il mes données ?", "Que vaut l'EUR/USD aujourd'hui ?", "Explique-moi ce qu'est un traqueur publicitaire"];
 
@@ -985,24 +1033,31 @@
             ? prot(true, "Navigation privée activée")
             : '<span class="prot off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historique limité à cette session</span>') +
         "</div>" +
-        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services — vérifié le 2 décembre 2026 :</b> Zeta pointe maintenant vers le nouveau serveur Cloudflare (fame-server.thastevefame.workers.dev), qui a remplacé l\'ancienne passerelle. Les cours de marchés en direct ci-dessous, l\'état des capacités et la vérification de rôle dans le Bouclier fonctionnent en direct via ce serveur, et les questions sont transmises à OMEGA AI par ce même serveur. Si un appel échoue, Zeta affiche l\'erreur et propose la recherche web (Qwant, DuckDuckGo, Google, Bing) — aucune réponse n\'est inventée.</div></div>';
+        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services — vérifié le 2 décembre 2026 :</b> Zeta pointe maintenant vers le nouveau serveur Cloudflare (fame-server.thastevefame.workers.dev), qui a remplacé l\'ancien serveur. Les cours de marchés en direct ci-dessous, l\'état des capacités et la vérification de rôle dans le Bouclier fonctionnent en direct via ce serveur, et les questions sont transmises à OMEGA AI par ce même serveur. Si un appel échoue, Zeta affiche l\'erreur et propose la recherche web (Qwant, DuckDuckGo, Google, Bing) — aucune réponse n\'est inventée.</div></div>';
 
       /* Live quotes — no green "live" dot: the state shown is the real one.
          If the gateway does not answer within the 8 s timeout, an explicit
          error state replaces the loading text instead of spinning forever. */
       html += '<section class="block"><h2>Marchés en direct — serveur Fame';
       if (quotesCache && quotesCache.data) {
-        html += '<span class="stamp">Mis à jour le ' + new Date(quotesCache.data.fetchedAt).toLocaleString("fr-FR") + " · source : " + esc(quotesCache.data.sources) + "</span>";
+        html += '<span class="stamp">Mis à jour le ' + new Date(quotesCache.data.fetchedAt || quotesCache.at).toLocaleString("fr-FR") + " · source : " + esc(quotesCache.data.sources || "serveur Fame") + "</span>";
       }
       html += "</h2>";
       if (quotesCache && quotesCache.data && quotesCache.data.quotes) {
-        var tickerQuotes = ["sp500", "nasdaq", "gold", "eurusd"].map(function (id) { return quotesCache.data.quotes.find(function (x) { return x.id === id; }); }).filter(Boolean);
+        var tickerQuotes = [
+          findQuote(["s&p", "sp500", "gspc", "spx"]),
+          findQuote(["nasdaq", "ixic", "ndx"]),
+          findQuote(["xau", "gold", "gc=f", "gc"], "or"),
+          findQuote(["eur/usd", "eurusd"])
+        ].filter(Boolean);
         html += '<div class="ticker">' + tickerQuotes.map(function (q) {
           var up = q.changePercent >= 0;
-          return '<div class="tick"><div class="t-label">' + esc(q.label) + '</div><div class="t-val">' + fmtVal(q) + '</div><div class="t-chg ' + (up ? "up" : "down") + '">' + (up ? "▲" : "▼") + " " + Math.abs(q.changePercent).toFixed(2).replace(".", ",") + " %</div></div>";
+          return '<div class="tick"><div class="t-label">' + esc(q.label) + '</div><div class="t-val">' + fmtPrice(q) + (q.currency ? " " + esc(q.currency) : "") + '</div><div class="t-chg ' + (up ? "up" : "down") + '">' + (up ? "▲" : "▼") + " " + Math.abs(q.changePercent).toFixed(2).replace(".", ",") + " %</div></div>";
         }).join("") + "</div>";
         if (quotesError) {
           html += '<p class="mini" style="margin-top:8px">Le dernier rafraîchissement a échoué (délai de 8 s dépassé) : les cours ci-dessus sont les dernières valeurs reçues, datées ci-dessus. Nouvel essai automatique toutes les 60 secondes.</p>';
+        } else if (Date.now() - quotesCache.at > 60000) {
+          html += '<p class="mini" style="margin-top:8px">Cours enregistrés sur cet appareil lors de la dernière connexion réussie — affichés hors-ligne en attendant le prochain rafraîchissement (toutes les 60 secondes).</p>';
         }
       } else if (quotesError) {
         html += '<div class="notice"><b>Cours indisponibles.</b> Le serveur Fame n\'a pas répondu dans le délai de 8 secondes : aucun cours n\'est affiché plutôt que des valeurs inventées. Nouvel essai automatique toutes les 60 secondes.</div>' +
@@ -1074,7 +1129,7 @@
         '<ul class="ready-list">' +
           "<li>" + rOk + "<span><b>Votre e-mail part vers le serveur Fame, pour votre rôle seulement.</b> Quand vous vérifiez votre accès dans le Bouclier, l'e-mail saisi est envoyé au serveur Fame (fame-server.thastevefame.workers.dev) pour qu'il renvoie votre rôle et vos droits. Il sert uniquement à cette vérification — il n'est ni affiché aux autres clients ni partagé entre sessions.</span></li>" +
           "<li>" + rOk + "<span><b>Vos questions partent vers une IA tierce.</b> Une question posée dans la barre d'adresse ou la recherche est transmise au serveur Fame, qui la relaie à l'IA OMEGA AI pour produire la réponse : votre question quitte donc votre appareil. N'y mettez pas d'informations sensibles (mots de passe, coordonnées bancaires, données personnelles).</span></li>" +
-          "<li>" + rOk + "<span><b>L'analyse de liens est 100 % locale, sans historique conservé.</b> Le Bouclier examine chaque adresse directement sur votre appareil : aucune adresse analysée n'est envoyée à un serveur. Onglets, compteurs et rapports vivent uniquement dans la mémoire de cette session et disparaissent à la fermeture de la page — rien n'est stocké ni synchronisé.</span></li>" +
+          "<li>" + rOk + "<span><b>L'analyse de liens est 100 % locale, sans historique conservé.</b> Le Bouclier examine chaque adresse directement sur votre appareil : aucune adresse analysée n'est envoyée à un serveur. Onglets, compteurs et rapports vivent uniquement dans la mémoire de cette session et disparaissent à la fermeture de la page — rien n'est stocké ni synchronisé. Seuls les derniers cours de marchés reçus sont conservés sur l'appareil, pour rester affichables hors-ligne avec leur date.</span></li>" +
         "</ul></div></section>";
 
       /* Link analyzer */
@@ -1094,9 +1149,12 @@
         : "Risque élevé · score de sécurité " + (100 - a.score) + "/100 — vous avez choisi de continuer";
       return '<div class="webwrap"><div class="webbar ' + a.level + '"><span>' + label + '</span><span class="spacer"></span>' +
         '<button data-act="shield">Rapport complet</button>' +
-        '<button data-act="external">Ouvrir dans un onglet du navigateur</button></div>' +
+        '<button data-act="external">Ouvrir dans un onglet du système</button></div>' +
         '<iframe class="webframe" src="' + esc(e.url) + '" title="Page web" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms"></iframe>' +
-        '<div class="webnote">Affichage intégré durci : le site affiché est isolé dans un bac à sable sans accès à l\'origine de Zeta, et les fenêtres surgissantes comme les téléchargements y sont bloqués. Si la zone reste blanche, le site interdit l\'intégration dans une autre page — utilisez « Ouvrir dans un onglet du navigateur ». Zeta ne transmet ni votre historique ni de référent au site affiché.</div></div>';
+        '<div class="webblocked" hidden><div class="wb-in"><h2>Ce site refuse d\'être affiché dans Bunkers</h2>' +
+        '<p>Le site interdit son intégration dans une autre page (ou n\'a pas répondu) : la zone d\'affichage resterait blanche. Vous pouvez l\'ouvrir directement, hors du bac à sable de Zeta.</p>' +
+        '<button class="btn primary" data-act="external2">Ouvrir dans un onglet du système</button></div></div>' +
+        '<div class="webnote">Affichage intégré durci : le site affiché est isolé dans un bac à sable sans accès à l\'origine de Zeta (aucun allow-same-origin), et les fenêtres surgissantes comme les téléchargements y sont bloqués. Si le site refuse l\'intégration, un message s\'affiche ici avec un lien pour l\'ouvrir dans un onglet du système. Zeta ne transmet ni votre historique ni de référent au site affiché.</div></div>';
     }
 
     function answerHtml(e) {
@@ -1164,7 +1222,12 @@
           box.innerHTML = '<div style="margin-top:16px">' + reportHtml(a, true) + "</div>";
           box.querySelectorAll("[data-act]").forEach(function (btn) {
             btn.addEventListener("click", function () {
-              navigate(btn.getAttribute("data-act") === "open-clean" ? a.cleanUrl : a.url, { force: true });
+              var target = btn.getAttribute("data-act") === "open-clean" ? a.cleanUrl : a.url;
+              /* Un lien signalé dangereux déclenche toujours l'avertissement
+                 visible, même depuis l'analyseur et même si le blocage
+                 automatique est désactivé dans les réglages. */
+              if (a.level === "bad") { showRiskyModal(target, a); return; }
+              navigate(target, { force: true });
             });
           });
         });
@@ -1172,6 +1235,31 @@
       if (e.kind === "web") {
         view.querySelector('[data-act="shield"]').addEventListener("click", openDrawer);
         view.querySelector('[data-act="external"]').addEventListener("click", function () { window.open(e.url, "_blank", "noopener"); });
+        /* Détection d'échec d'intégration : si l'iframe ne signale aucun
+           chargement utile sous 7 s, ou si son document reste about:blank
+           (refus d'intégration type X-Frame-Options), on affiche le panneau
+           « ce site refuse d'être affiché dans Bunkers ». */
+        var frame = view.querySelector(".webframe");
+        var blockedPanel = view.querySelector(".webblocked");
+        if (frame && blockedPanel) {
+          var frameLoaded = false;
+          var showBlocked = function () {
+            if (frameLoaded) return;
+            clearTimeout(frameTimer);
+            frame.hidden = true;
+            blockedPanel.hidden = false;
+          };
+          var frameTimer = setTimeout(showBlocked, 7000);
+          frame.addEventListener("load", function () {
+            var ok = true;
+            try {
+              if (frame.contentWindow.location.href === "about:blank") ok = false;
+            } catch (err) { ok = true; /* document d'une autre origine : il s'est bien chargé */ }
+            if (ok) { frameLoaded = true; clearTimeout(frameTimer); }
+            else showBlocked();
+          });
+          blockedPanel.querySelector('[data-act="external2"]').addEventListener("click", function () { window.open(e.url, "_blank", "noopener"); });
+        }
       }
       if (e.kind === "answer") {
         var retry = view.querySelector('[data-act="retry"]');
@@ -1290,6 +1378,7 @@
     /* ================= Boot - shell first ================= */
     /* Startup loads only the shell + live quotes. Capabilities are lazy:
        fetched on first Shield drawer open (openDrawer), with a 5 min cache. */
+    restoreQuotes();
     newTab();
     fetchQuotes();
     setInterval(function () { if (!document.hidden) fetchQuotes(); }, 60000);
