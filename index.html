@@ -889,7 +889,7 @@
       });
     }
 
-    /* Format actuel du serveur (v1.2.1) : chaque cours est identifié par
+    /* Format du serveur : chaque cours est identifié par
        son symbol et son label, avec price et previousClose — il n'y a plus
        d'ids fixes (sp500, nasdaq, gold…). La variation est recalculée
        depuis price / previousClose. */
@@ -1137,7 +1137,7 @@
       { name: "Business Ultimum", role: "Compte de gestion de The Fame Corporation : gère Fame Software et R3R Production, analyse les abonnements chaque mois et calcule les paiements R3R saisis manuellement", letter: "B" },
       { name: "WB1", role: "Banque via PayPal : les fonds restent chez PayPal, intérêts calculés depuis le surplus des frais d'abonnements Fame Software, options auto-invest via MarketPulse affichées mais inactives", letter: "W" },
       { name: "MarketPulse", role: "Marchés en réel uniquement — cours en direct via le serveur, objectif +20 % non garanti, connexion d'échange non active : aucun ordre réel envoyé", letter: "M" },
-      { name: "Bunkers OS", role: "Navigateur sécurisé mis à jour le 2 décembre 2026 — analyse de lien locale, Bouclier par session, accès aux 5 autres applications via OMEGA AI", letter: "Z", here: true, best: "9/10", bestSrc: "Perplexity et ChatGPT, ronde R8" },
+      { name: "Bunkers OS", role: "Navigateur sécurisé — analyse de lien locale, Bouclier par session, accès aux 5 autres applications via OMEGA AI", letter: "Z", here: true, best: "9/10", bestSrc: "Perplexity et ChatGPT, ronde R8" },
       { name: "Relay", role: "Messagerie unifiée pour chaque client — ses propres fils et contacts, rien de partagé entre clients.", letter: "R" }
     ];
     var SUGGESTIONS = ["Quel est le cours de l'or ?", "Comment repérer un site d'hameçonnage ?", "Quel est le cours du S&P 500 ?", "Pourquoi le HTTPS protège-t-il mes données ?", "Que vaut l'EUR/USD aujourd'hui ?", "Explique-moi ce qu'est un traqueur publicitaire"];
@@ -1149,7 +1149,7 @@
       var html = '<div class="page">' +
         '<div class="hero"><div class="hero-mark">' + SHIELD_SVG + "</div>" +
         "<h1>Bunkers OS <span class=\"zeta\">Zeta</span></h1>" +
-        "<p>Le navigateur sécurisé de Fame Software, mis à jour le 2 décembre 2026 et relié au cœur maître OMEGA AI, qui gère les 6 applications. Collez une adresse : le Bouclier l'analyse sur votre appareil, retire ses traqueurs et force le HTTPS avant ouverture. Posez une question : Zeta la transmet à OMEGA AI via le serveur Fame. Chaque client garde son propre espace — ses réglages, ses analyses et son historique de session ne sont partagés avec aucun autre client. Réel uniquement : ce qui n'est pas connecté en direct est affiché indisponible, sans simulation.</p>" +
+        "<p>Le navigateur sécurisé de Fame Software, relié au cœur maître OMEGA AI, qui gère les 6 applications. Collez une adresse : le Bouclier l'analyse sur votre appareil, retire ses traqueurs et force le HTTPS avant ouverture. Posez une question : Zeta la transmet à OMEGA AI via le serveur Fame. Réel uniquement : ce qui n'est pas connecté en direct est affiché indisponible, sans simulation.</p>" +
         '<form class="bigsearch" id="bigsearch"><input id="big-q" type="text" placeholder="Question pour OMEGA AI ou adresse d\'un site…" aria-label="Recherche OMEGA AI ou adresse" /><button type="submit">Rechercher</button></form>' +
         '<div class="chips">' + SUGGESTIONS.map(function (s) { return '<button class="chip-btn" data-q="' + esc(s) + '">' + esc(s) + "</button>"; }).join("") + "</div>" +
         '<div class="prot-strip">' +
@@ -1160,7 +1160,7 @@
             ? prot(true, "Navigation privée activée")
             : '<span class="prot off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historique limité à cette session</span>') +
         "</div>" +
-        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services — vérifié le 2 décembre 2026 :</b> Zeta pointe maintenant vers le nouveau serveur Cloudflare (fame-server.thastevefame.workers.dev), qui a remplacé l\'ancien serveur. Les cours de marchés en direct ci-dessous et l\'état des capacités sont lus en direct sur ce serveur, et les questions sont transmises à OMEGA AI par ce même serveur. La vérification de rôle du Bouclier interroge ce même serveur et affiche sa réponse telle quelle — rôle confirmé ou erreur du serveur, sans rien inventer. Multi-connecteur : si le serveur principal ne répond pas, Zeta bascule automatiquement sur le serveur de secours (fame-server-backup.thastevefame.workers.dev) et affiche le serveur utilisé — voir le panneau « Connecteurs » du Bouclier. Si les deux serveurs échouent, Zeta affiche l\'erreur et propose la recherche web (Qwant, DuckDuckGo, Google, Bing) — aucune réponse n\'est inventée.</div></div>';
+        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services :</b> les cours ci-dessous, l\'état des capacités et les réponses OMEGA AI passent par le serveur Fame (Cloudflare). Multi-connecteur : si le serveur principal ne répond pas, Zeta bascule sur le serveur de secours et affiche le serveur utilisé — voir le panneau « Connecteurs » du Bouclier. Si les deux serveurs échouent, Zeta affiche l\'erreur et propose la recherche web — aucune réponse n\'est inventée.</div></div>';
 
       /* Live quotes — no green "live" dot: the state shown is the real one.
          If the server does not answer within the 8 s timeout, an explicit
@@ -1206,25 +1206,6 @@
           return '<button class="app-card" data-app="' + esc(a.name) + '"><span class="a-ico">' + a.letter + '</span><span><span class="a-name">' + esc(a.name) + ' <span class="dot' + (a.here ? " here" : "") + '"></span></span><span class="a-role">' + esc(a.role) + "</span>" + (a.best ? '<span class="a-best">Meilleure note reçue : ' + esc(a.best) + ' <span class="a-best-src">— ' + esc(a.bestSrc) + "</span></span>" : "") + "</span></button>";
         }).join("") + "</div></section>";
 
-      /* Ecosystem update — 2 decembre 2026 */
-      var uOk = '<span class="r-ico c-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"/></svg></span>';
-      var uWait = '<span class="r-ico c-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v9"/><circle cx="12" cy="18.4" r="0.6" fill="currentColor"/></svg></span>';
-      html += '<section class="block"><h2>Mise à jour de l\'écosystème — 2 décembre 2026</h2><div class="card">' +
-        "<p class=\"mini\" style=\"margin:0 0 6px;font-size:13px\">Bunkers OS Zeta est resynchronisé avec l'état réel des 5 autres applications, telles que gérées par OMEGA AI.</p>" +
-        '<div class="ready-cols">' +
-          '<div><h3>À jour dans cette version</h3><ul class="ready-list">' +
-            "<li>" + uOk + "<span><b>OMEGA AI, cœur maître</b> — Zeta interroge le serveur Fame pour les cours (60 s), les capacités (cache 5 min) et la vérification de rôle, comme les 5 autres applis</span></li>" +
-            "<li>" + uOk + "<span><b>Business Ultimum</b> — décrit à jour : gestion de Fame Software et R3R Production via The Fame Corporation, cycle mensuel abonnements / paiements R3R</span></li>" +
-            "<li>" + uOk + "<span><b>WB1</b> — décrit à jour : banque via PayPal, intérêts issus du surplus des frais d'abonnements, auto-invest MarketPulse inactif</span></li>" +
-            "<li>" + uOk + "<span><b>Performance</b> — coquille légère affichée d'abord, capacités du serveur chargées seulement à l'ouverture du Bouclier</span></li>" +
-          "</ul></div>" +
-          '<div><h3>Limites inchangées, affichées honnêtement</h3><ul class="ready-list">' +
-            "<li>" + uOk + "<span><b>Réponses texte OMEGA AI</b> — relayées par le nouveau serveur Cloudflare ; si le serveur ne répond pas, Zeta affiche l'erreur et propose la recherche web en repli, sans inventer de réponse</span></li>" +
-            "<li>" + uWait + "<span><b>Aucun ordre, paiement ou dépôt depuis Zeta</b> — le navigateur analyse et affiche, il ne déplace pas d'argent</span></li>" +
-            "<li>" + uWait + "<span><b>Relay</b> — dernière application de la séquence de mise à jour en cours, présentée ici dans son rôle actuel</span></li>" +
-          "</ul></div>" +
-        "</div></div></section>";
-
       /* Client onboarding */
       var rOk = '<span class="r-ico c-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"/></svg></span>';
       var rWait = '<span class="r-ico c-warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v9"/><circle cx="12" cy="18.4" r="0.6" fill="currentColor"/></svg></span>';
@@ -1241,7 +1222,7 @@
             "<li>" + rOk + "<span><b>Bouclier par session</b> — HTTPS forcé, traqueurs retirés, liens risqués bloqués avant ouverture</span></li>" +
             "<li>" + rOk + "<span><b>Marchés en direct</b> — cours fournis par le serveur Fame, rafraîchis toutes les 60 secondes</span></li>" +
             "<li>" + rOk + "<span><b>Vérification d'accès par e-mail</b> — rôle et droits renvoyés par le serveur pour chaque client</span></li>" +
-            "<li>" + rOk + "<span><b>Réponses texte OMEGA AI</b> — questions relayées par le nouveau serveur Cloudflare vers OMEGA AI ; la recherche web reste le repli en cas d'échec</span></li>" +
+            "<li>" + rOk + "<span><b>Réponses texte OMEGA AI</b> — questions relayées par le serveur Fame vers OMEGA AI ; la recherche web reste le repli en cas d'échec</span></li>" +
           "</ul></div>" +
           '<div><h3>À brancher avant l\'ouverture publique</h3><ul class="ready-list">' +
             "<li>" + rWait + "<span><b>Comptes clients persistants</b> — une connexion durable et une synchronisation entre appareils demandent un serveur de comptes : cette page seule ne peut pas les garder</span></li>" +
