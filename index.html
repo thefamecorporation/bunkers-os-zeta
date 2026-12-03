@@ -442,20 +442,29 @@
 
     <script>
     "use strict";
-    /* La modale de risque est construite ici, en JavaScript : sans JS, elle
-       n'existe pas dans la page — le premier contenu sans JavaScript reste
-       le titre et le message « JavaScript requis » du bloc noscript, jamais
-       le titre d'une modale de risque vide. */
-    document.body.insertAdjacentHTML("beforeend",
-      '<div class="modal-scrim" id="modal-scrim">' +
-      '<div class="modal" role="alertdialog" aria-labelledby="modal-title" aria-describedby="modal-desc">' +
-      '<h2 id="modal-title">Lien risqué détecté</h2>' +
-      '<p id="modal-desc"></p>' +
-      '<div id="modal-checks"></div>' +
-      '<div class="report-actions">' +
-      '<button class="btn primary" id="modal-back">Revenir en sécurité</button>' +
-      '<button class="btn danger" id="modal-continue">Continuer quand même</button>' +
-      "</div></div></div>");
+    /* La modale de risque n'est construite qu'au moment où un lien risqué
+       est détecté (ensureRiskModal, appelée par showRiskyModal) : elle
+       n'existe pas dans le DOM au chargement — le premier contenu de la
+       page reste le titre et le message « JavaScript requis » du bloc
+       noscript, jamais le titre d'une modale de risque vide. */
+    function ensureRiskModal() {
+      if ($("modal-scrim")) return;
+      document.body.insertAdjacentHTML("beforeend",
+        '<div class="modal-scrim" id="modal-scrim">' +
+        '<div class="modal" role="alertdialog" aria-labelledby="modal-title" aria-describedby="modal-desc">' +
+        '<h2 id="modal-title">Lien risqué détecté</h2>' +
+        '<p id="modal-desc"></p>' +
+        '<div id="modal-checks"></div>' +
+        '<div class="report-actions">' +
+        '<button class="btn primary" id="modal-back">Revenir en sécurité</button>' +
+        '<button class="btn danger" id="modal-continue">Continuer quand même</button>' +
+        "</div></div></div>");
+      $("modal-back").addEventListener("click", function () { $("modal-scrim").classList.remove("open"); pendingRisky = null; });
+      $("modal-continue").addEventListener("click", function () {
+        $("modal-scrim").classList.remove("open");
+        if (pendingRisky) { var p = pendingRisky; pendingRisky = null; pushEntry(activeTab(), { kind: "web", url: p.url, analysis: p.analysis }); }
+      });
+    }
 
     /* ================= Multi-connecteur =================
        Chaque appel serveur essaie d'abord le serveur principal, puis le
@@ -751,6 +760,7 @@
     }
 
     function showRiskyModal(url, analysis) {
+      ensureRiskModal();
       pendingRisky = { url: url, analysis: analysis };
       $("modal-desc").textContent = "Ce lien est signalé risqué — l'ouvrir quand même ? Le Bouclier Zeta a relevé des signaux sérieux sur cette adresse (score de risque " + analysis.score + "/100). Un site d'hameçonnage peut voler vos identifiants ou vos moyens de paiement.";
       $("modal-checks").innerHTML = checksHtml(analysis.checks.filter(function (c) { return c.level !== "ok"; }));
@@ -1032,6 +1042,7 @@
           markServer(SERVERS[0], true);
           capsCache = { data: { health: res[0], caps: res[1] }, server: SERVERS[0], at: Date.now() };
           renderServer();
+          var t = activeTab(); if (t && curEntry(t).kind === "home") render();
           return;
         }
         markServer(SERVERS[0], false);
@@ -1039,6 +1050,7 @@
           if (res2[0] || res2[1]) markServer(SERVERS[1], true); else markServer(SERVERS[1], false);
           capsCache = { data: { health: res2[0], caps: res2[1] }, server: SERVERS[1], at: Date.now() };
           renderServer();
+          var t2 = activeTab(); if (t2 && curEntry(t2).kind === "home") render();
         });
       });
     }
@@ -1061,12 +1073,13 @@
       /* « Serveur injoignable » seulement si /api/health ET l'endpoint des
          capacités n'ont rien renvoyé. Si /api/health répond, le serveur est
          joint : un endpoint capacités absent est signalé comme tel. */
+      var verifiedLine = '<p class="mini" style="margin:0 0 8px">Vérifié le ' + new Date(capsCache.at).toLocaleString("fr-FR") + "</p>";
       if (!h && !capsData) {
-        box.innerHTML = '<p class="mini">Serveurs injoignables pour le moment : ni le serveur principal ni le serveur de secours n\'ont répondu à /api/health ni à l\'endpoint des capacités. Nouvel essai automatique à la prochaine ouverture du Bouclier.</p>';
+        box.innerHTML = verifiedLine + '<p class="mini">Serveurs injoignables pour le moment : ni le serveur principal ni le serveur de secours n\'ont répondu à /api/health ni à l\'endpoint des capacités. Nouvel essai automatique à la prochaine ouverture du Bouclier.</p>';
         return;
       }
       var srvUsed = capsCache.server || SERVERS[0];
-      var html = "";
+      var html = verifiedLine;
       if (h) {
         var stamp = h.time || h.timestamp;
         var when = stamp ? new Date(stamp).toLocaleString("fr-FR") : "heure non fournie par le serveur";
@@ -1117,7 +1130,7 @@
         score.textContent = "—"; score.className = "score";
       }
 
-      if (e.kind === "home") view.innerHTML = homeHtml();
+      if (e.kind === "home") { fetchQuotes(); view.innerHTML = homeHtml(); }
       else if (e.kind === "web") view.innerHTML = webHtml(e);
       else if (e.kind === "answer") view.innerHTML = answerHtml(e);
       bindView(e);
@@ -1160,7 +1173,7 @@
             ? prot(true, "Navigation privée activée")
             : '<span class="prot off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historique limité à cette session</span>') +
         "</div>" +
-        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services :</b> les cours ci-dessous, l\'état des capacités et les réponses OMEGA AI passent par le serveur Fame (Cloudflare). Multi-connecteur : si le serveur principal ne répond pas, Zeta bascule sur le serveur de secours et affiche le serveur utilisé — voir le panneau « Connecteurs » du Bouclier. Si les deux serveurs échouent, Zeta affiche l\'erreur et propose la recherche web — aucune réponse n\'est inventée.</div></div>';
+        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services :</b> les cours ci-dessous, l\'état des capacités et les réponses OMEGA AI passent par le serveur Fame (Cloudflare). Multi-connecteur : si le serveur principal ne répond pas, Zeta bascule sur le serveur de secours et affiche le serveur utilisé — voir le panneau « Connecteurs » du Bouclier. Si les deux serveurs échouent, Zeta affiche l\'erreur et propose la recherche web — aucune réponse n\'est inventée. ' + (capsCache ? '<b>Dernier contrôle :</b> ' + new Date(capsCache.at).toLocaleString("fr-FR") + '.' : 'Aucun contrôle effectué pour le moment — ouvrez le Bouclier pour vérifier les services.') + '</div></div>';
 
       /* Live quotes — no green "live" dot: the state shown is the real one.
          If the server does not answer within the 8 s timeout, an explicit
@@ -1447,11 +1460,6 @@
       }
       render();
     });
-    $("modal-back").addEventListener("click", function () { $("modal-scrim").classList.remove("open"); pendingRisky = null; });
-    $("modal-continue").addEventListener("click", function () {
-      $("modal-scrim").classList.remove("open");
-      if (pendingRisky) { var p = pendingRisky; pendingRisky = null; pushEntry(activeTab(), { kind: "web", url: p.url, analysis: p.analysis }); }
-    });
     $("role-form").addEventListener("submit", function (ev) {
       ev.preventDefault();
       var email = $("role-email").value.trim();
@@ -1479,19 +1487,27 @@
         });
     });
     document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape") { closeDrawer(); $("modal-scrim").classList.remove("open"); }
+      if (ev.key === "Escape") { closeDrawer(); var ms = $("modal-scrim"); if (ms) ms.classList.remove("open"); }
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "l") { ev.preventDefault(); $("omni").focus(); $("omni").select(); }
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "t") { ev.preventDefault(); newTab(); $("omni").focus(); }
     });
 
     /* ================= Boot - shell first ================= */
-    /* Startup loads only the shell + live quotes. Capabilities are lazy:
+    /* Startup loads only the shell: les cours ne sont chargés qu'à
+       l'ouverture de l'onglet d'accueil (render appelle fetchQuotes pour
+       les entrées « home ») ; restoreQuotes garde les derniers cours
+       conservés affichables hors-ligne, avec leur date. Capabilities are lazy:
        fetched on first Shield drawer open (openDrawer), with a 5 min cache. */
     restoreQuotes();
     newTab();
-    fetchQuotes();
-    setInterval(function () { if (!document.hidden) fetchQuotes(); }, 60000);
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) fetchQuotes(); });
+    setInterval(function () {
+      if (document.hidden) return;
+      var t = activeTab(); if (t && curEntry(t).kind === "home") fetchQuotes();
+    }, 60000);
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) return;
+      var t = activeTab(); if (t && curEntry(t).kind === "home") fetchQuotes();
+    });
     </script>
   </body>
 </html>
