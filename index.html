@@ -287,6 +287,7 @@
       .pill { flex: none; font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; }
       .pill.live { background: var(--ok-bg); color: var(--ok); }
       .pill.off { background: var(--bad-bg); color: var(--bad); }
+      .pill.idle { background: var(--chip); color: var(--muted); }
       .toggle-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
       .toggle-row .t-text { flex: 1; }
       .toggle-row .t-name { font-weight: 700; font-size: 14px; }
@@ -419,9 +420,14 @@
         <div class="counter"><div class="n" id="c-alerts">0</div><div class="l">alertes de risque</div></div>
       </div>
 
+      <h3>Connecteurs</h3>
+      <p class="mini" style="margin:0 0 8px">Multi-connecteur : la recherche et le statut essaient d'abord le serveur principal, puis le serveur de secours si le principal ne répond pas. Le serveur qui a répondu est celui indiqué « en cours d'utilisation ».</p>
+      <div id="drawer-connectors"><p class="mini">État des connecteurs non vérifié pour le moment — utilisez le bouton ci-dessous ou posez une question à OMEGA AI.</p></div>
+      <div class="report-actions" style="margin-top:10px"><button class="btn" id="btn-check-connectors" type="button">Vérifier les connecteurs</button></div>
+
       <h3>Serveur Fame — état en direct</h3>
       <p class="mini" style="margin:0 0 8px">Réel uniquement : seuls les services déclarés « En direct » par le serveur sont actifs. Tout le reste est désactivé, sans mode simulation ni démo.</p>
-      <div id="drawer-gateway"><p class="mini">Interrogation de https://fame-server.thastevefame.workers.dev…</p></div>
+      <div id="drawer-gateway"><p class="mini">Interrogation des serveurs Fame (principal, puis secours si besoin)…</p></div>
 
       <h3>Votre accès client</h3>
       <p class="mini" style="margin:0 0 10px">Chaque client vérifie son propre accès avec son propre e-mail. Le résultat — rôle, accès gratuit à vie, mur de paiement — vient du serveur Fame pour cet e-mail précis : aucun accès, réglage ou historique n'est partagé entre clients.</p>
@@ -448,7 +454,92 @@
 
     <script>
     "use strict";
-    var GATEWAY = "https://fame-server.thastevefame.workers.dev";
+    /* ================= Multi-connecteur =================
+       Chaque appel serveur essaie d'abord le serveur principal, puis le
+       serveur de secours si le principal ne répond pas (erreur réseau,
+       délai dépassé ou erreur 5xx). Le serveur qui a répondu devient le
+       « serveur utilisé », affiché dans le panneau Connecteurs et sur la
+       page d'accueil. */
+    var SERVERS = [
+      { key: "primary", name: "Serveur principal", base: "https://fame-server.thastevefame.workers.dev", host: "fame-server.thastevefame.workers.dev" },
+      { key: "backup", name: "Serveur de secours", base: "https://fame-server-backup.thastevefame.workers.dev", host: "fame-server-backup.thastevefame.workers.dev" }
+    ];
+    var activeServer = null; /* entrée de SERVERS qui a répondu en dernier */
+    var serverUp = { primary: null, backup: null }; /* null = non vérifié, true/false = dernier essai */
+    var lastAskState = null; /* "ok" | "error" | null — dernière recherche OMEGA AI */
+
+    function markServer(srv, up) {
+      serverUp[srv.key] = up;
+      if (up) activeServer = srv;
+      renderConnectors();
+    }
+    /* fetchWithTimeout est déclaré plus bas (hoisting) : il est utilisable ici. */
+    function fetchServer(path, ms, opts) {
+      function attempt(i) {
+        var srv = SERVERS[i];
+        return fetchWithTimeout(srv.base + path, ms, opts).then(function (r) {
+          if (r.status >= 500) { markServer(srv, false); throw new Error("HTTP " + r.status); }
+          markServer(srv, true);
+          return r;
+        }).catch(function (err) {
+          markServer(srv, false);
+          if (i + 1 < SERVERS.length) return attempt(i + 1);
+          throw err;
+        });
+      }
+      return attempt(0);
+    }
+    function serverPill(key) {
+      if (serverUp[key] === true) return '<span class="pill live">En ligne</span>';
+      if (serverUp[key] === false) return '<span class="pill off">Injoignable</span>';
+      return '<span class="pill idle">Non vérifié</span>';
+    }
+    function renderConnectors() {
+      var box = $("drawer-connectors");
+      if (!box) return;
+      var html = "";
+      SERVERS.forEach(function (srv) {
+        var used = activeServer && activeServer.key === srv.key && serverUp[srv.key] === true;
+        html += '<div class="gw-row"><span class="gw-label">' + esc(srv.name) + '<span class="gw-detail mono">' + esc(srv.host) + (used ? " · en cours d'utilisation" : "") + "</span></span>" + serverPill(srv.key) + "</div>";
+      });
+      var searchPill, searchDetail;
+      if (lastAskState === "ok") {
+        searchPill = '<span class="pill live">En direct</span>';
+        searchDetail = "La dernière question a été répondue par OMEGA AI via " + (activeServer ? "le " + activeServer.name.toLowerCase() + " (" + activeServer.host + ")" : "le serveur Fame") + ".";
+      } else if (lastAskState === "error") {
+        searchPill = '<span class="pill off">Indisponible</span>';
+        searchDetail = "La dernière question n'a abouti sur aucun des deux serveurs — la recherche web reste proposée en repli, aucune réponse n'est inventée.";
+      } else if (activeServer) {
+        searchPill = '<span class="pill live">Prêt</span>';
+        searchDetail = "Serveur joint (" + activeServer.host + ") : la recherche OMEGA AI passe par ce serveur.";
+      } else {
+        searchPill = '<span class="pill idle">Non vérifié</span>';
+        searchDetail = "Testée à la première question posée à OMEGA AI, ou avec le bouton « Vérifier les connecteurs ».";
+      }
+      html += '<div class="gw-row"><span class="gw-label">Recherche OMEGA AI<span class="gw-detail">' + searchDetail + "</span></span>" + searchPill + "</div>";
+      html += '<div class="gw-row"><span class="gw-label">Bouclier Zeta — sécurité<span class="gw-detail">Analyse de liens 100 % locale, sur cet appareil : toujours active, aucun serveur requis.</span></span><span class="pill live">Actif</span></div>';
+      box.innerHTML = html;
+    }
+    function checkConnectors() {
+      var box = $("drawer-connectors");
+      if (box) box.innerHTML = '<p class="mini">Vérification des deux serveurs en cours…</p>';
+      Promise.all(SERVERS.map(function (srv) {
+        return fetchWithTimeout(srv.base + "/api/health", 8000).then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        }).then(function (j) {
+          var ok = !!(j && (j.status || j.service));
+          markServer(srv, ok);
+          return ok;
+        }).catch(function () { markServer(srv, false); return false; });
+      })).then(function (res) {
+        renderConnectors();
+        if (res[0]) toast("Connecteurs vérifiés : serveur principal en ligne, utilisé par défaut.");
+        else if (res[1]) toast("Serveur principal injoignable : bascule sur le serveur de secours.");
+        else toast("Aucun des deux serveurs ne répond pour le moment.");
+        var t = activeTab(); if (t && curEntry(t).kind === "home") render();
+      });
+    }
 
     /* ================= State ================= */
     var protections = { https: true, clean: true, blockRisky: true };
@@ -719,14 +810,14 @@
       inflightAsks[askKey] = inflight;
 
       /* Un seul POST par question, directement au format actuel du
-         serveur : {prompt: query}. Aucune autre forme n'est essayée. */
-      /* Budget total : 8 s pour la requête, via AbortController. */
-      var controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
+         serveur : {prompt: query}. Aucune autre forme n'est essayée.
+         Multi-connecteur : le POST part vers le serveur principal, puis
+         vers le serveur de secours si le principal ne répond pas.
+         Budget total : 14 s pour l'ensemble des deux essais. */
       var finished = false;
       var budgetTimer = setTimeout(function () {
-        if (controller) { try { controller.abort(); } catch (x) {} }
         finishError();
-      }, 8000);
+      }, 14000);
       function cleanup() {
         finished = true;
         clearTimeout(budgetTimer);
@@ -735,9 +826,11 @@
       function finishError() {
         if (finished) return;
         cleanup();
+        lastAskState = "error";
+        renderConnectors();
         inflight.entries.forEach(function (en) {
           en.status = "error";
-          en.error = "Serveur injoignable : le serveur Fame (fame-server.thastevefame.workers.dev) ne répond pas pour le moment, donc OMEGA AI n'a pas pu répondre. Aucune réponse n'a été inventée : utilisez la recherche web ci-dessous ou réessayez plus tard.";
+          en.error = "Serveurs injoignables : ni le serveur principal (fame-server.thastevefame.workers.dev) ni le serveur de secours (fame-server-backup.thastevefame.workers.dev) n'ont répondu, donc OMEGA AI n'a pas pu répondre. Aucune réponse n'a été inventée : utilisez la recherche web ci-dessous ou réessayez plus tard.";
         });
         var cur = curEntry(activeTab());
         if (inflight.entries.indexOf(cur) > -1) render();
@@ -745,6 +838,8 @@
       function finishDone(ans, srcRaw) {
         if (finished) return;
         cleanup();
+        lastAskState = "ok";
+        renderConnectors();
         var sources = Array.isArray(srcRaw) ? srcRaw.map(function (s) {
           if (typeof s === "string") return { title: s, url: s.indexOf("http") === 0 ? s : null };
           return { title: s.title || s.name || s.url || "Source", url: s.url || s.link || null };
@@ -757,13 +852,11 @@
         var cur = curEntry(activeTab());
         if (inflight.entries.indexOf(cur) > -1) render();
       }
-      var opts = {
+      fetchServer("/api/omega/ask", 6000, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: query })
-      };
-      if (controller) opts.signal = controller.signal;
-      fetch(GATEWAY + "/api/omega/ask", opts).then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { status: r.status, json: j }; }); })
+      }).then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { status: r.status, json: j }; }); })
       .then(function (res) {
         if (finished) return;
         var j = res.json || {};
@@ -884,9 +977,9 @@
         quotesLastFetchFailed = true;
         quotesError = true;
         var t = activeTab(); if (t && curEntry(t).kind === "home") render();
-      }, 9000);
+      }, 17000);
       function settle() { settled = true; clearTimeout(watchdog); quotesPending = false; }
-      fetchWithTimeout(GATEWAY + "/api/quotes", 8000).then(function (r) {
+      fetchServer("/api/quotes", 8000).then(function (r) {
           if (!r.ok) throw new Error("HTTP " + r.status);
           return r.json();
         })
@@ -906,14 +999,29 @@
           var t = activeTab(); if (t && curEntry(t).kind === "home") render();
         });
     }
+    function fetchCapsFrom(base) {
+      return Promise.all([
+        fetchWithTimeout(base + "/api/health", 8000).then(function (r) { return r.json(); }).then(function (j) { return (j && (j.status || j.service)) ? j : null; }).catch(function () { return null; }),
+        fetchWithTimeout(base + "/api/omega/capabilities", 8000).then(function (r) { return r.json(); }).then(function (j) { return (j && j.capabilities) ? j : null; }).catch(function () { return null; })
+      ]);
+    }
     function fetchCapabilities() {
       if (capsCache && (Date.now() - capsCache.at < 300000)) { renderGateway(); return; }
-      Promise.all([
-        fetchWithTimeout(GATEWAY + "/api/health", 8000).then(function (r) { return r.json(); }).then(function (j) { return (j && (j.status || j.service)) ? j : null; }).catch(function () { return null; }),
-        fetchWithTimeout(GATEWAY + "/api/omega/capabilities", 8000).then(function (r) { return r.json(); }).then(function (j) { return (j && j.capabilities) ? j : null; }).catch(function () { return null; })
-      ]).then(function (res) {
-        capsCache = { data: { health: res[0], caps: res[1] }, at: Date.now() };
-        renderGateway();
+      /* Multi-connecteur : le statut est lu sur le serveur principal,
+         puis sur le serveur de secours si le principal ne répond pas. */
+      fetchCapsFrom(SERVERS[0].base).then(function (res) {
+        if (res[0] || res[1]) {
+          markServer(SERVERS[0], true);
+          capsCache = { data: { health: res[0], caps: res[1] }, server: SERVERS[0], at: Date.now() };
+          renderGateway();
+          return;
+        }
+        markServer(SERVERS[0], false);
+        fetchCapsFrom(SERVERS[1].base).then(function (res2) {
+          if (res2[0] || res2[1]) markServer(SERVERS[1], true); else markServer(SERVERS[1], false);
+          capsCache = { data: { health: res2[0], caps: res2[1] }, server: SERVERS[1], at: Date.now() };
+          renderGateway();
+        });
       });
     }
     function pillClass(status) {
@@ -936,14 +1044,15 @@
          capacités n'ont rien renvoyé. Si /api/health répond, le serveur est
          joint : un endpoint capacités absent est signalé comme tel. */
       if (!h && !capsData) {
-        box.innerHTML = '<p class="mini">Serveur injoignable pour le moment : ni /api/health ni l\'endpoint des capacités n\'ont répondu. Nouvel essai automatique à la prochaine ouverture du Bouclier.</p>';
+        box.innerHTML = '<p class="mini">Serveurs injoignables pour le moment : ni le serveur principal ni le serveur de secours n\'ont répondu à /api/health ni à l\'endpoint des capacités. Nouvel essai automatique à la prochaine ouverture du Bouclier.</p>';
         return;
       }
+      var srvUsed = capsCache.server || SERVERS[0];
       var html = "";
       if (h) {
         var stamp = h.time || h.timestamp;
         var when = stamp ? new Date(stamp).toLocaleString("fr-FR") : "heure non fournie par le serveur";
-        html += '<div class="gw-row"><span class="gw-label">fame-server.thastevefame.workers.dev<span class="gw-detail">Service « ' + esc(h.service || "fame-server") + " » · horloge serveur : " + esc(when) + '</span></span><span class="pill ' + (h.status === "ok" ? "live" : "off") + '">' + (h.status === "ok" ? "En ligne" : "Répond") + "</span></div>";
+        html += '<div class="gw-row"><span class="gw-label">' + esc(srvUsed.host) + '<span class="gw-detail">' + esc(srvUsed.name) + ' · service « ' + esc(h.service || "fame-server") + " » · horloge serveur : " + esc(when) + '</span></span><span class="pill ' + (h.status === "ok" ? "live" : "off") + '">' + (h.status === "ok" ? "En ligne" : "Répond") + "</span></div>";
       }
       if (!capsData) {
         html += '<p class="mini" style="margin-top:8px">Le serveur répond, mais l\'endpoint des capacités (/api/omega/capabilities) est absent ou en erreur : la liste des capacités ne peut pas être affichée pour le moment.</p>';
@@ -1033,14 +1142,14 @@
             ? prot(true, "Navigation privée activée")
             : '<span class="prot off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historique limité à cette session</span>') +
         "</div>" +
-        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services — vérifié le 2 décembre 2026 :</b> Zeta pointe maintenant vers le nouveau serveur Cloudflare (fame-server.thastevefame.workers.dev), qui a remplacé l\'ancien serveur. Les cours de marchés en direct ci-dessous, l\'état des capacités et la vérification de rôle dans le Bouclier fonctionnent en direct via ce serveur, et les questions sont transmises à OMEGA AI par ce même serveur. Si un appel échoue, Zeta affiche l\'erreur et propose la recherche web (Qwant, DuckDuckGo, Google, Bing) — aucune réponse n\'est inventée.</div></div>';
+        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services — vérifié le 2 décembre 2026 :</b> Zeta pointe maintenant vers le nouveau serveur Cloudflare (fame-server.thastevefame.workers.dev), qui a remplacé l\'ancien serveur. Les cours de marchés en direct ci-dessous, l\'état des capacités et la vérification de rôle dans le Bouclier fonctionnent en direct via ce serveur, et les questions sont transmises à OMEGA AI par ce même serveur. Multi-connecteur : si le serveur principal ne répond pas, Zeta bascule automatiquement sur le serveur de secours (fame-server-backup.thastevefame.workers.dev) et affiche le serveur utilisé — voir le panneau « Connecteurs » du Bouclier. Si les deux serveurs échouent, Zeta affiche l\'erreur et propose la recherche web (Qwant, DuckDuckGo, Google, Bing) — aucune réponse n\'est inventée.</div></div>';
 
       /* Live quotes — no green "live" dot: the state shown is the real one.
          If the gateway does not answer within the 8 s timeout, an explicit
          error state replaces the loading text instead of spinning forever. */
       html += '<section class="block"><h2>Marchés en direct — serveur Fame';
       if (quotesCache && quotesCache.data) {
-        html += '<span class="stamp">Mis à jour le ' + new Date(quotesCache.data.fetchedAt || quotesCache.at).toLocaleString("fr-FR") + " · source : " + esc(quotesCache.data.sources || "serveur Fame") + "</span>";
+        html += '<span class="stamp">Mis à jour le ' + new Date(quotesCache.data.fetchedAt || quotesCache.at).toLocaleString("fr-FR") + " · source : " + esc(quotesCache.data.sources || "serveur Fame") + (activeServer ? " · via le " + activeServer.name.toLowerCase() : "") + "</span>";
       }
       html += "</h2>";
       if (quotesCache && quotesCache.data && quotesCache.data.quotes) {
@@ -1055,15 +1164,15 @@
           return '<div class="tick"><div class="t-label">' + esc(q.label) + '</div><div class="t-val">' + fmtPrice(q) + (q.currency ? " " + esc(q.currency) : "") + '</div><div class="t-chg ' + (up ? "up" : "down") + '">' + (up ? "▲" : "▼") + " " + Math.abs(q.changePercent).toFixed(2).replace(".", ",") + " %</div></div>";
         }).join("") + "</div>";
         if (quotesError) {
-          html += '<p class="mini" style="margin-top:8px">Le dernier rafraîchissement a échoué (délai de 8 s dépassé) : les cours ci-dessus sont les dernières valeurs reçues, datées ci-dessus. Nouvel essai automatique toutes les 60 secondes.</p>';
+          html += '<p class="mini" style="margin-top:8px">Le dernier rafraîchissement a échoué (ni le serveur principal ni le serveur de secours n\'ont répondu) : les cours ci-dessus sont les dernières valeurs reçues, datées ci-dessus. Nouvel essai automatique toutes les 60 secondes.</p>';
         } else if (Date.now() - quotesCache.at > 60000) {
           html += '<p class="mini" style="margin-top:8px">Cours enregistrés sur cet appareil lors de la dernière connexion réussie — affichés hors-ligne en attendant le prochain rafraîchissement (toutes les 60 secondes).</p>';
         }
       } else if (quotesError) {
-        html += '<div class="notice"><b>Cours indisponibles.</b> Le serveur Fame n\'a pas répondu dans le délai de 8 secondes : aucun cours n\'est affiché plutôt que des valeurs inventées. Nouvel essai automatique toutes les 60 secondes.</div>' +
+        html += '<div class="notice"><b>Cours indisponibles.</b> Ni le serveur principal ni le serveur de secours n\'ont répondu : aucun cours n\'est affiché plutôt que des valeurs inventées. Nouvel essai automatique toutes les 60 secondes.</div>' +
           '<div class="report-actions"><button class="btn" data-retry-quotes>Réessayer maintenant</button></div>';
       } else {
-        html += '<p class="mini">Connexion au serveur… (réponse attendue sous 8 secondes — sinon, un état d\'erreur s\'affiche ici)</p>';
+        html += '<p class="mini">Connexion aux serveurs Fame (principal, puis secours si besoin)… — sinon, un état d\'erreur s\'affiche ici</p>';
       }
       html += "</section>";
 
@@ -1310,7 +1419,7 @@
       $("c-alerts").textContent = counters.alerts;
     }
     function openDrawer() {
-      renderDrawerReport(); renderToggles(); updateCounters(); renderGateway();
+      renderDrawerReport(); renderToggles(); updateCounters(); renderConnectors(); renderGateway();
       $("drawer").classList.add("open"); $("scrim").classList.add("open");
       fetchCapabilities();
     }
@@ -1323,6 +1432,7 @@
     $("btn-reload").addEventListener("click", function () { render(); if (curEntry(activeTab()).kind === "home") fetchQuotes(); });
     $("btn-home").addEventListener("click", function () { pushEntry(activeTab(), { kind: "home" }); });
     $("btn-shield").addEventListener("click", openDrawer);
+    $("btn-check-connectors").addEventListener("click", checkConnectors);
     $("drawer-close").addEventListener("click", closeDrawer);
     $("scrim").addEventListener("click", closeDrawer);
     $("btn-private").addEventListener("click", function () {
@@ -1351,7 +1461,7 @@
       box.textContent = "Vérification auprès du serveur…";
       /* 8 s timeout + HTTP status check: a slow or erroring gateway must
          surface a clear state, never an endless wait or a silent parse. */
-      fetchWithTimeout(GATEWAY + "/api/session/role", 8000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email }) })
+      fetchServer("/api/session/role", 8000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email }) })
         .then(function (r) {
           if (!r.ok) {
             box.textContent = "Le serveur a répondu par une erreur (HTTP " + r.status + ") — réessayez dans un instant.";
@@ -1365,8 +1475,8 @@
         })
         .catch(function (err) {
           box.textContent = (err && err.name === "AbortError")
-            ? "Délai de 8 s dépassé : le serveur n'a pas répondu — réessayez dans un instant."
-            : "Serveur injoignable — réessayez dans un instant.";
+            ? "Délai dépassé : ni le serveur principal ni le serveur de secours n'ont répondu — réessayez dans un instant."
+            : "Serveurs injoignables — réessayez dans un instant.";
         });
     });
     document.addEventListener("keydown", function (ev) {
