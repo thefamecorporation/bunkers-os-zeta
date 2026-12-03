@@ -350,6 +350,24 @@
     </style>
   </head>
   <body>
+    <noscript>
+      <div class="noscript-box">
+        <h1>Bunkers OS Zeta</h1>
+        <p><strong>JavaScript requis.</strong> Cette page est entièrement générée en JavaScript : l'analyse de liens du Bouclier, les onglets, les marchés en direct et les réponses OMEGA AI sont construits par le script de la page. Sans JavaScript, rien de tout cela ne peut s'afficher ni fonctionner.</p>
+        <p>Activez JavaScript dans les réglages de votre navigateur, puis rechargez cette page pour utiliser Bunkers OS Zeta.</p>
+        <h2>En attendant — accès directs</h2>
+        <ul class="noscript-links">
+          <li><a href="https://www.qwant.com">Qwant<span>qwant.com — moteur de recherche français, sans pistage publicitaire</span></a></li>
+          <li><a href="https://duckduckgo.com">DuckDuckGo<span>duckduckgo.com — recherche privée, aucun profilage</span></a></li>
+          <li><a href="https://fr.wikipedia.org">Wikipédia<span>fr.wikipedia.org — l'encyclopédie libre</span></a></li>
+          <li><a href="https://www.openstreetmap.org">OpenStreetMap<span>openstreetmap.org — cartographie libre et collaborative</span></a></li>
+          <li><a href="https://www.ecosia.org">Ecosia<span>ecosia.org — le moteur qui plante des arbres</span></a></li>
+          <li><a href="https://archive.org">Archive.org<span>archive.org — bibliothèque numérique et archives du web</span></a></li>
+          <li><a href="https://fame-server.thastevefame.workers.dev">Serveur Fame<span>fame-server.thastevefame.workers.dev — le serveur Cloudflare qui relie Zeta à OMEGA AI et aux marchés en direct</span></a></li>
+        </ul>
+      </div>
+    </noscript>
+
     <div class="tabstrip" id="tabstrip" role="tablist" aria-label="Onglets"></div>
 
     <div class="toolbar">
@@ -379,25 +397,7 @@
       </button>
     </div>
 
-    <main id="view" aria-live="polite">
-      <noscript>
-        <div class="noscript-box">
-          <h1>Bunkers OS Zeta a besoin de JavaScript</h1>
-          <p>Cette page d'accueil est entièrement générée en JavaScript : l'analyse de liens du Bouclier, les onglets, les marchés en direct et les réponses OMEGA AI sont construits par le script de la page. Sans JavaScript, rien de tout cela ne peut s'afficher ni fonctionner.</p>
-          <p>Activez JavaScript dans les réglages de votre navigateur, puis rechargez cette page pour utiliser Bunkers OS Zeta.</p>
-          <h2>En attendant — accès directs</h2>
-          <ul class="noscript-links">
-            <li><a href="https://www.qwant.com">Qwant<span>qwant.com — moteur de recherche français, sans pistage publicitaire</span></a></li>
-            <li><a href="https://duckduckgo.com">DuckDuckGo<span>duckduckgo.com — recherche privée, aucun profilage</span></a></li>
-            <li><a href="https://fr.wikipedia.org">Wikipédia<span>fr.wikipedia.org — l'encyclopédie libre</span></a></li>
-            <li><a href="https://www.openstreetmap.org">OpenStreetMap<span>openstreetmap.org — cartographie libre et collaborative</span></a></li>
-            <li><a href="https://www.ecosia.org">Ecosia<span>ecosia.org — le moteur qui plante des arbres</span></a></li>
-            <li><a href="https://archive.org">Archive.org<span>archive.org — bibliothèque numérique et archives du web</span></a></li>
-            <li><a href="https://fame-server.thastevefame.workers.dev">Serveur Fame<span>fame-server.thastevefame.workers.dev — le serveur Cloudflare qui relie Zeta à OMEGA AI et aux marchés en direct</span></a></li>
-          </ul>
-        </div>
-      </noscript>
-    </main>
+    <main id="view" aria-live="polite"></main>
 
     <div class="scrim" id="scrim"></div>
     <aside class="drawer" id="drawer" aria-label="Bouclier Zeta — sécurité">
@@ -427,7 +427,7 @@
 
       <h3>Serveur Fame — état en direct</h3>
       <p class="mini" style="margin:0 0 8px">Réel uniquement : seuls les services déclarés « En direct » par le serveur sont actifs. Tout le reste est désactivé, sans mode simulation ni démo.</p>
-      <div id="drawer-gateway"><p class="mini">Interrogation des serveurs Fame (principal, puis secours si besoin)…</p></div>
+      <div id="drawer-server"><p class="mini">Interrogation des serveurs Fame (principal, puis secours si besoin)…</p></div>
 
       <h3>Votre accès client</h3>
       <p class="mini" style="margin:0 0 10px">Chaque client vérifie son propre accès avec son propre e-mail. Le résultat — rôle, accès gratuit à vie, mur de paiement — vient du serveur Fame pour cet e-mail précis : aucun accès, réglage ou historique n'est partagé entre clients.</p>
@@ -438,22 +438,25 @@
       <div class="role-result" id="role-result"></div>
     </aside>
 
-    <div class="modal-scrim" id="modal-scrim">
-      <div class="modal" role="alertdialog" aria-labelledby="modal-title" aria-describedby="modal-desc">
-        <h2 id="modal-title">Lien risqué détecté</h2>
-        <p id="modal-desc"></p>
-        <div id="modal-checks"></div>
-        <div class="report-actions">
-          <button class="btn primary" id="modal-back">Revenir en sécurité</button>
-          <button class="btn danger" id="modal-continue">Continuer quand même</button>
-        </div>
-      </div>
-    </div>
-
     <div class="toasts" id="toasts" aria-live="polite"></div>
 
     <script>
     "use strict";
+    /* La modale de risque est construite ici, en JavaScript : sans JS, elle
+       n'existe pas dans la page — le premier contenu sans JavaScript reste
+       le titre et le message « JavaScript requis » du bloc noscript, jamais
+       le titre d'une modale de risque vide. */
+    document.body.insertAdjacentHTML("beforeend",
+      '<div class="modal-scrim" id="modal-scrim">' +
+      '<div class="modal" role="alertdialog" aria-labelledby="modal-title" aria-describedby="modal-desc">' +
+      '<h2 id="modal-title">Lien risqué détecté</h2>' +
+      '<p id="modal-desc"></p>' +
+      '<div id="modal-checks"></div>' +
+      '<div class="report-actions">' +
+      '<button class="btn primary" id="modal-back">Revenir en sécurité</button>' +
+      '<button class="btn danger" id="modal-continue">Continuer quand même</button>' +
+      "</div></div></div>");
+
     /* ================= Multi-connecteur =================
        Chaque appel serveur essaie d'abord le serveur principal, puis le
        serveur de secours si le principal ne répond pas (erreur réseau,
@@ -758,6 +761,21 @@
       opts = opts || {};
       var input = (rawInput || "").trim();
       if (!input) return;
+      /* Rejet explicite des schémas non http(s) : une entrée qui commence
+         par un schéma autre que http: ou https: (javascript:, data:,
+         file:, vbscript:, blob:…) n'est ni ouverte ni transmise à OMEGA AI
+         comme question. Un « hôte:port » (ex. exemple.com:8080) n'est pas
+         un schéma : il reste accepté et relevé en https:// plus bas. */
+      var schemeMatch = input.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$/);
+      if (schemeMatch) {
+        var scheme = schemeMatch[1].toLowerCase();
+        var afterColon = schemeMatch[2];
+        var looksLikePort = /^\d+([/?#].*)?$/.test(afterColon);
+        if (scheme !== "http" && scheme !== "https" && !looksLikePort) {
+          toast("Schéma « " + scheme + ": » refusé : Zeta n'ouvre que les adresses http:// et https://.");
+          return;
+        }
+      }
       var tab = activeTab();
       if (isUrlLike(input)) {
         var url = /^https?:\/\//i.test(input) ? input : "https://" + input;
@@ -930,8 +948,8 @@
       return null;
     }
 
-    /* ================= Gateway live data ================= */
-    /* 8 s timeout on gateway calls: an unresponsive gateway must never
+    /* ================= Server live data ================= */
+    /* 8 s timeout on server calls: an unresponsive server must never
        leave the startup (or the Shield drawer) hanging indefinitely. */
     function fetchWithTimeout(url, ms, opts) {
       var controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
@@ -1006,21 +1024,21 @@
       ]);
     }
     function fetchCapabilities() {
-      if (capsCache && (Date.now() - capsCache.at < 300000)) { renderGateway(); return; }
+      if (capsCache && (Date.now() - capsCache.at < 300000)) { renderServer(); return; }
       /* Multi-connecteur : le statut est lu sur le serveur principal,
          puis sur le serveur de secours si le principal ne répond pas. */
       fetchCapsFrom(SERVERS[0].base).then(function (res) {
         if (res[0] || res[1]) {
           markServer(SERVERS[0], true);
           capsCache = { data: { health: res[0], caps: res[1] }, server: SERVERS[0], at: Date.now() };
-          renderGateway();
+          renderServer();
           return;
         }
         markServer(SERVERS[0], false);
         fetchCapsFrom(SERVERS[1].base).then(function (res2) {
           if (res2[0] || res2[1]) markServer(SERVERS[1], true); else markServer(SERVERS[1], false);
           capsCache = { data: { health: res2[0], caps: res2[1] }, server: SERVERS[1], at: Date.now() };
-          renderGateway();
+          renderServer();
         });
       });
     }
@@ -1032,8 +1050,8 @@
       if (status === "live") return "En direct";
       return "Indisponible";
     }
-    function renderGateway() {
-      var box = $("drawer-gateway");
+    function renderServer() {
+      var box = $("drawer-server");
       if (!capsCache || !capsCache.data) {
         box.innerHTML = '<p class="mini">Interrogation du serveur…</p>';
         return;
@@ -1142,10 +1160,10 @@
             ? prot(true, "Navigation privée activée")
             : '<span class="prot off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Historique limité à cette session</span>') +
         "</div>" +
-        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services — vérifié le 2 décembre 2026 :</b> Zeta pointe maintenant vers le nouveau serveur Cloudflare (fame-server.thastevefame.workers.dev), qui a remplacé l\'ancien serveur. Les cours de marchés en direct ci-dessous, l\'état des capacités et la vérification de rôle dans le Bouclier fonctionnent en direct via ce serveur, et les questions sont transmises à OMEGA AI par ce même serveur. Multi-connecteur : si le serveur principal ne répond pas, Zeta bascule automatiquement sur le serveur de secours (fame-server-backup.thastevefame.workers.dev) et affiche le serveur utilisé — voir le panneau « Connecteurs » du Bouclier. Si les deux serveurs échouent, Zeta affiche l\'erreur et propose la recherche web (Qwant, DuckDuckGo, Google, Bing) — aucune réponse n\'est inventée.</div></div>';
+        '<div class="notice" style="max-width:660px;margin:20px auto 0;text-align:left"><b>État des services — vérifié le 2 décembre 2026 :</b> Zeta pointe maintenant vers le nouveau serveur Cloudflare (fame-server.thastevefame.workers.dev), qui a remplacé l\'ancien serveur. Les cours de marchés en direct ci-dessous et l\'état des capacités sont lus en direct sur ce serveur, et les questions sont transmises à OMEGA AI par ce même serveur. La vérification de rôle du Bouclier interroge ce même serveur et affiche sa réponse telle quelle — rôle confirmé ou erreur du serveur, sans rien inventer. Multi-connecteur : si le serveur principal ne répond pas, Zeta bascule automatiquement sur le serveur de secours (fame-server-backup.thastevefame.workers.dev) et affiche le serveur utilisé — voir le panneau « Connecteurs » du Bouclier. Si les deux serveurs échouent, Zeta affiche l\'erreur et propose la recherche web (Qwant, DuckDuckGo, Google, Bing) — aucune réponse n\'est inventée.</div></div>';
 
       /* Live quotes — no green "live" dot: the state shown is the real one.
-         If the gateway does not answer within the 8 s timeout, an explicit
+         If the server does not answer within the 8 s timeout, an explicit
          error state replaces the loading text instead of spinning forever. */
       html += '<section class="block"><h2>Marchés en direct — serveur Fame';
       if (quotesCache && quotesCache.data) {
@@ -1419,7 +1437,7 @@
       $("c-alerts").textContent = counters.alerts;
     }
     function openDrawer() {
-      renderDrawerReport(); renderToggles(); updateCounters(); renderConnectors(); renderGateway();
+      renderDrawerReport(); renderToggles(); updateCounters(); renderConnectors(); renderServer();
       $("drawer").classList.add("open"); $("scrim").classList.add("open");
       fetchCapabilities();
     }
@@ -1459,7 +1477,7 @@
       var box = $("role-result");
       if (!email) { box.textContent = "Saisissez votre e-mail Fame pour vérifier votre rôle."; return; }
       box.textContent = "Vérification auprès du serveur…";
-      /* 8 s timeout + HTTP status check: a slow or erroring gateway must
+      /* 8 s timeout + HTTP status check: a slow or erroring server must
          surface a clear state, never an endless wait or a silent parse. */
       fetchServer("/api/session/role", 8000, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email }) })
         .then(function (r) {
