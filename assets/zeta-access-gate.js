@@ -240,7 +240,16 @@
       .then(function (res) {
         verifiedOnce = true;
         if (res.ok && res.data && typeof res.data.role === "string") { var td = trusted(); if (td) td.noteVerified(email, res.data.role); unlock(); return "open"; }
-        if (res.status === 401 || res.status === 404) { var td = trusted(); if (td) { td.clearMirror(); td.noteLocked(); } lock(hadSession() ? "session-expired" : "session-invalid"); return "session-invalid"; }
+        if (res.status === 401 || res.status === 404) {
+          var td = trusted(); if (td) { td.clearMirror(); td.noteLocked(); }
+          /* Session rejetee par le serveur : on efface le jeton local avant
+             de verrouiller, sinon la modale n'affiche plus le formulaire
+             de connexion (fame-pin.js cache le panneau compte tant qu'un
+             jeton est present). Le miroir de l'appareil de confiance est
+             deja efface ci-dessus : pas de restauration du jeton. */
+          if (pin && pin.isLoggedIn && pin.isLoggedIn() && pin.logout) { try { pin.logout(); } catch (e) {} }
+          lock(hadSession() ? "session-expired" : "session-invalid"); return "session-invalid";
+        }
         lock("server-down"); return "server-down";
       })
       .catch(function () { verifiedOnce = true; lock("server-down"); return "server-down"; });
@@ -255,7 +264,13 @@
     var pin = pinApi();
     if (!pin || !pin.isLoggedIn) return;
     if (pin.isLoggedIn()) {
-      if (sessionKeptExpired()) { lock("session-expired"); return; }
+      if (sessionKeptExpired()) {
+        /* Session expiree : on efface le jeton local avant de verrouiller
+           (comme expireSession/autoLogout des autres applications), sinon
+           la modale n'affiche plus le formulaire de connexion. */
+        if (pin && pin.isLoggedIn && pin.isLoggedIn() && pin.logout) { try { pin.logout(); } catch (e) {} }
+        lock("session-expired"); return;
+      }
       verify(true);
     } else if (hadSession()) {
       lock("session-expired");
@@ -283,13 +298,25 @@
     document.addEventListener("visibilitychange", function () {
       if (document.hidden || !verifiedOnce) return;
       if (locked && reconnectMode) return; // boite manuelle : on attend le clic « Se reconnecter »
-      if (!locked && sessionKeptExpired()) { lock("session-expired"); return; }
+      if (!locked && sessionKeptExpired()) {
+        /* Session expiree : on efface le jeton local avant de verrouiller
+           (comme ci-dessus), sinon la modale n'affiche plus le formulaire. */
+        var pin = pinApi();
+        if (pin && pin.isLoggedIn && pin.isLoggedIn() && pin.logout) { try { pin.logout(); } catch (e) {} }
+        lock("session-expired"); return;
+      }
       verify(false);
     });
     setInterval(function () {
       if (!verifiedOnce) return;
       if (locked && reconnectMode) return; // boite manuelle : on attend le clic « Se reconnecter »
-      if (!locked && sessionKeptExpired()) { lock("session-expired"); return; }
+      if (!locked && sessionKeptExpired()) {
+        /* Session expiree : on efface le jeton local avant de verrouiller
+           (comme ci-dessus), sinon la modale n'affiche plus le formulaire. */
+        var pin = pinApi();
+        if (pin && pin.isLoggedIn && pin.isLoggedIn() && pin.logout) { try { pin.logout(); } catch (e) {} }
+        lock("session-expired"); return;
+      }
       if (window.FameTrustedDevice) FameTrustedDevice.maybeRefresh(); // appareil de confiance : rafraîchissement anticipé (404 tant que le backend ne l'offre pas)
       verify(false);
     }, 60000);
