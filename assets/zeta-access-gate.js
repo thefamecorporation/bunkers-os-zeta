@@ -15,6 +15,26 @@
  *   retour a lieu dans l'heure qui suit le dernier travail et que la
  *   session FamePin est encore vivante, l'utilisateur reste connecte sans
  *   devoir se reconnecter.
+ * - v1.2 (Steve, 2026-12-07) : boite SIMPLE et COMPACTE, style Zeta de
+ *   l'image de reference (Bunkers OS Zeta — Secure Login) : fond noir,
+ *   bordure fine rouge, COINS COUPES en biseau (clip-path), 340 px max,
+ *   bouclier Fame Software + « BUNKERS OS ZETA » en capitales + « Connexion
+ *   requise » en rouge, champs sombres avec icones (personne / cadenas,
+ *   oeil pour le mot de passe), double PIN (PIN 1 + PIN 2 cote a cote),
+ *   case « Rester connecté », gros bouton rouge « Se connecter », ligne
+ *   de securite en bas. Connexion en haut, inscription repliée en dessous
+ *   (« Créer un compte »), pied de boite en petits liens texte
+ *   (« Mot de passe oublié », « PIN oublié », « Se reconnecter »).
+ *   Aucun texte long. Aucun bouton Passer/Skip : fermer la boite la
+ *   rouvre avec « Connexion requise ». Les claviers numeriques PIN sont
+ *   masques dans la modale (saisie au clavier dans les cases) pour garder
+ *   la boite courte ; la logique PIN (fame-pin.js) n'est pas touchee.
+ *   La case « Rester connecté » est cochee par defaut (= comportement
+ *   existant : connecte pendant l'utilisation, deconnexion auto apres
+ *   1 h sans utilisation) ; decochée, elle supprime seulement la reprise
+ *   silencieuse a la reouverture (reconnexion manuelle demandee) et ne
+ *   contourne JAMAIS la regle d'1 h. L'appareil de confiance de Steve
+ *   (fame-trusted-device.js) garde ses propres regles, inchangees.
  * - LIMITE HONNETE : les jetons FamePin vivent en sessionStorage et les
  *   sessions serveur durent 15 min (voir assets/fame-pin.js) : fermer
  *   l'onglet efface le jeton, donc la reconnexion complete (compte + PIN)
@@ -37,6 +57,10 @@
  *   c'est le gate qui affiche la section #fame-pin dans sa propre modale.
  *   Le menu « Sections / Écosystème » (liens vers les autres applications)
  *   a ete retire de index.html : Bunkers OS n'affiche plus que Zeta.
+ * - Les amenagements compacts (icones, oeil, case a cocher, repli
+ *   inscription, PIN cote a cote) sont poses par le gate dans la section
+ *   #fame-pin quand elle entre dans la modale, et RETIRES quand elle en
+ *   sort (unlock) : la page elle-meme n'est pas modifiee.
  */
 (function () {
   "use strict";
@@ -47,37 +71,63 @@
   var SESSION_KEEP_MS = 3600000; // 1 heure apres le dernier travail
   var LS_LAST_ACTIVITY = "zeta-last-activity"; // horodatage (ms) — jamais un jeton
   var LS_HAD_SESSION = "zeta-had-session"; // "1" si une session a deja ete ouverte ici
+  var LS_STAY_SIGNED_IN = "zeta-stay-signed-in"; // "0" = reprise silencieuse refusee ; defaut coche (comportement existant)
   var ACTIVITY_THROTTLE_MS = 30000;
   var lastActivityWrite = 0;
   var locked = true, verifiedOnce = false, overlay = null, pinSection = null, pinPlaceholder = null, reconnectMode = false;
+  var compactDone = false, signupPrevHidden = false;
+  /* Bouclier existant de Bunkers OS (bouton « Bouclier » de index.html),
+     icones personne / cadenas / oeil — SVG en ligne, aucun asset externe. */
+  var SVG_SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>';
+  var SVG_PERSON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';
+  var SVG_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  var SVG_EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
   var STR = {
     fr: {
-      title: "Connexion requise — Bunkers OS Zeta",
-      lede: "Le navigateur Zeta est réservé aux comptes inscrits. Connectez-vous ou créez un compte pour utiliser Bunkers OS Zeta.",
+      loginRequired: "Connexion requise",
       notLoggedIn: "Vous n'êtes pas connecté. Connectez-vous ou créez un compte ci-dessous.",
       sessionInvalid: "Votre session n'est plus valable côté serveur. Reconnectez-vous.",
       serverDown: "Vérification impossible : le serveur ne répond pas. Accès bloqué — réessayez dans un instant, aucune connexion n'est accordée sans vérification.",
       closeBlocked: "Connexion requise : Bunkers OS Zeta est réservé aux comptes inscrits et actifs.",
-      close: "Fermer", retry: "Revérifier ma connexion",
-      reconnectTitle: "Session expirée — Reconnectez-vous",
-      reconnectLede: "Votre session Bunkers OS Zeta est gardée 1 heure après votre dernier travail. Ce délai est dépassé, ou la session n'est plus valable côté serveur : cliquez sur « Se reconnecter » pour reprendre. Aucune reconnexion automatique n'est faite.",
+      close: "Fermer",
       sessionExpired: "Votre session a expiré après 1 heure sans activité (ou n'est plus valable côté serveur). Cliquez sur « Se reconnecter ».",
-      reconnect: "Se reconnecter"
+      reconnect: "Se reconnecter",
+      staySignedIn: "Rester connecté",
+      createAccount: "Créer un compte",
+      hideSignup: "Masquer l'inscription",
+      forgotPassword: "Mot de passe oublié",
+      forgotPin: "PIN oublié",
+      forgotPasswordHint: "Mot de passe oublié : seul l'administrateur (Steve) peut le réinitialiser. Contactez-le par votre canal habituel.",
+      pinResetHint: "Seul l'administrateur (Steve) peut réinitialiser les PIN. Contactez-le par votre canal habituel : il réinitialisera vos PIN, puis vous pourrez en définir de nouveaux après connexion.",
+      showPassword: "Afficher le mot de passe",
+      loginSubmit: "Se connecter",
+      verifyPinsSubmit: "Vérifier mes PIN",
+      createAccountSubmit: "Créer mon compte"
     },
     en: {
-      title: "Sign-in required — Bunkers OS Zeta",
-      lede: "The Zeta browser is for registered accounts only. Sign in or create an account to use Bunkers OS Zeta.",
+      loginRequired: "Login required",
       notLoggedIn: "You are not signed in. Sign in or create an account below.",
       sessionInvalid: "Your session is no longer valid on the server. Please sign in again.",
       serverDown: "Verification impossible: the server is not answering. Access blocked — try again in a moment; no access is granted without verification.",
       closeBlocked: "Sign-in required: Bunkers OS Zeta is for registered, active accounts only.",
-      close: "Close", retry: "Check my sign-in again",
-      reconnectTitle: "Session expired — Reconnect",
-      reconnectLede: "Your Bunkers OS Zeta session is kept for 1 hour after your last work. That time is over, or the session is no longer valid on the server: click “Reconnect” to resume. No automatic reconnection is attempted.",
+      close: "Close",
       sessionExpired: "Your session expired after 1 hour without activity (or is no longer valid on the server). Click “Reconnect”.",
-      reconnect: "Reconnect"
+      reconnect: "Reconnect",
+      staySignedIn: "Stay signed in",
+      createAccount: "Create an account",
+      hideSignup: "Hide sign-up",
+      forgotPassword: "Forgot password",
+      forgotPin: "Forgot PIN",
+      forgotPasswordHint: "Forgot your password: only the administrator (Steve) can reset it. Contact him through your usual channel.",
+      pinResetHint: "Only the administrator (Steve) can reset PINs. Contact him through your usual channel: he will reset your PINs, then you can set new ones after signing in.",
+      showPassword: "Show password",
+      loginSubmit: "Connect",
+      verifyPinsSubmit: "Verify my PINs",
+      createAccountSubmit: "Create my account"
     }
   };
+  /* Ligne de securite en bas de boite, reprise telle quelle de l'image. */
+  var SECURE_LINE = "Encrypted Session \u2022 Quantum TLS 1.4 \u2022 Do not share your access credentials";
   function lang() { return (document.documentElement.lang || "fr").slice(0, 2) === "en" ? "en" : "fr"; }
   function t(k) { return STR[lang()][k] || STR.fr[k]; }
   function $(id) { return document.getElementById(id); }
@@ -92,6 +142,7 @@
   function markHadSession() { lsSet(LS_HAD_SESSION, "1"); }
   function clearSessionMarkers() { lsDel(LS_HAD_SESSION); lsDel(LS_LAST_ACTIVITY); }
   function readLastActivity() { var n = parseInt(lsGet(LS_LAST_ACTIVITY), 10); return isNaN(n) ? 0 : n; }
+  function staySignedIn() { return lsGet(LS_STAY_SIGNED_IN) !== "0"; } // defaut : coche = comportement existant
   function touchActivity(force) {
     if (locked) return;
     var now = Date.now();
@@ -112,13 +163,64 @@
     s.textContent =
       "#zeta-login-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9995;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;box-sizing:border-box;overflow-y:auto}" +
       "#zeta-login-modal-overlay[hidden]{display:none!important}" +
-      "#zeta-login-modal-overlay .zeta-login-modal{background:#000;color:#fff;border:1px solid #fff;border-radius:16px;max-width:420px;width:100%;padding:20px;box-sizing:border-box;font-family:Georgia,'Times New Roman',Times,serif}" +
-      "#zeta-login-modal-overlay .zeta-login-modal h3{margin:0 0 8px;font-size:1.1rem}" +
-      "#zeta-login-modal-overlay .zeta-login-lede{color:#d8d8d8;font-size:.92rem;margin:0 0 12px}" +
-      "#zeta-login-modal-overlay .zeta-login-status{color:#ffd700;font-size:.92rem;margin:0 0 12px;min-height:1.2em}" +
+      /* Cadre rouge fin (1 px) aux coins coupes, modale noire 340 px max. */
+      "#zeta-login-modal-overlay .zeta-login-frame{width:100%;max-width:340px;background:linear-gradient(180deg,#ff2a2a,#7a0000);padding:1px;box-sizing:border-box;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}" +
+      "#zeta-login-modal-overlay .zeta-login-modal{position:relative;background:#050505;color:#e8e8e8;width:100%;padding:16px 18px;box-sizing:border-box;font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;clip-path:polygon(13px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 13px)}" +
+      "#zeta-login-modal-overlay .zeta-login-x{position:absolute;top:12px;right:12px;z-index:2;background:none;border:none;color:#8a9096;font-size:1rem;line-height:1;padding:6px;cursor:pointer}" +
+      "#zeta-login-modal-overlay .zeta-login-x:hover{color:#ff2a2a}" +
+      "#zeta-login-modal-overlay .zeta-login-brand{display:flex;align-items:center;justify-content:center;gap:8px;color:#ff2a2a}" +
+      "#zeta-login-modal-overlay .zeta-login-brand svg{width:30px;height:30px}" +
+      "#zeta-login-modal-overlay .zeta-login-brand span{font-size:.98rem;font-weight:700;letter-spacing:.02em}" +
+      "#zeta-login-modal-overlay .zeta-login-app{text-align:center;color:#fff;font-size:1.05rem;font-weight:800;letter-spacing:.14em;margin:10px 0 2px}" +
+      "#zeta-login-modal-overlay .zeta-login-required{text-align:center;color:#ff2a2a;font-size:.9rem;margin:0 0 10px}" +
+      "#zeta-login-modal-overlay .zeta-login-status{color:#ffd700;font-size:.85rem;margin:0 0 10px;min-height:1.2em;text-align:center}" +
       "#zeta-login-modal-overlay .zeta-login-status.error{color:#ff8a80}" +
-      "#zeta-login-modal-overlay #fame-pin{display:block!important;position:static!important;margin:0!important;max-width:none!important;width:100%!important}" +
-      "#zeta-login-modal-overlay #fame-pin .fame-pin-title{display:none}" +
+      "#zeta-login-modal-overlay .zeta-sep{border:none;border-top:1px solid #2a2e33;margin:14px 0 10px}" +
+      "#zeta-login-modal-overlay .zeta-toggle{display:block;width:100%;background:transparent;border:1px solid #3a3f45;color:#fff;padding:10px;font:inherit;font-weight:700;font-size:.92rem;cursor:pointer;border-radius:0;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}" +
+      "#zeta-login-modal-overlay .zeta-toggle:hover{border-color:#ff2a2a}" +
+      "#zeta-login-modal-overlay .zeta-links{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin-top:12px}" +
+      "#zeta-login-modal-overlay .zeta-link{background:none;border:none;padding:2px 0;color:#9aa0a6;font:inherit;font-size:.8rem;cursor:pointer;text-decoration:underline;text-underline-offset:2px}" +
+      "#zeta-login-modal-overlay .zeta-link:hover{color:#ff2a2a}" +
+      "#zeta-login-modal-overlay .zeta-login-secure{text-align:center;color:#6b7280;font-size:.72rem;margin:12px 0 0;letter-spacing:.01em}" +
+      /* Section #fame-pin dans la modale : fond transparent, compacte. */
+      "#zeta-login-modal-overlay #fame-pin{display:block!important;position:static!important;margin:0!important;max-width:none!important;width:100%!important;background:transparent!important;border:none!important;padding:0!important;color:#e8e8e8}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-title,#zeta-login-modal-overlay #fame-pin .fame-pin-lede{display:none!important}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-panel{margin:0!important;padding:0!important;border:none!important;background:transparent!important}" +
+      "#zeta-login-modal-overlay #fame-pin-forms .fame-pin-panel{margin-top:12px!important}" +
+      "#zeta-login-modal-overlay #fame-pin-login .fame-pin-subtitle,#zeta-login-modal-overlay #fame-pin-create-account .fame-pin-subtitle{display:none}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-subtitle{color:#fff;font-size:.9rem;margin:0 0 8px}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-label{display:block;color:#bdbdbd;font-size:.8rem;font-weight:600;margin:0 0 4px}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-input{display:block;width:100%!important;max-width:none!important;background:#101216!important;color:#fff!important;border:1px solid #3a3f45!important;border-radius:0!important;padding:10px 12px!important;margin-bottom:10px!important;font:inherit;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-input::placeholder{color:#6b7280}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-input:focus{border-color:#ff2a2a!important;outline:none;box-shadow:inset 0 0 0 1px #ff2a2a}" +
+      "#zeta-login-modal-overlay .zeta-field{position:relative}" +
+      "#zeta-login-modal-overlay .zeta-field .fame-pin-input{padding-left:34px!important}" +
+      "#zeta-login-modal-overlay .zeta-field.has-eye .fame-pin-input{padding-right:36px!important}" +
+      "#zeta-login-modal-overlay .zeta-field-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:#ff2a2a;pointer-events:none;display:flex}" +
+      "#zeta-login-modal-overlay .zeta-field-icon svg{width:16px;height:16px}" +
+      "#zeta-login-modal-overlay .zeta-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:#9aa0a6;padding:4px;cursor:pointer;display:flex}" +
+      "#zeta-login-modal-overlay .zeta-eye svg{width:18px;height:18px}" +
+      "#zeta-login-modal-overlay .zeta-eye.on{color:#ff2a2a}" +
+      "#zeta-login-modal-overlay .zeta-stay{display:flex;align-items:center;gap:8px;margin:2px 0 12px;color:#d8d8d8;font-size:.88rem;cursor:pointer}" +
+      "#zeta-login-modal-overlay .zeta-stay input{accent-color:#e8112d;width:16px;height:16px;margin:0;cursor:pointer}" +
+      /* Double PIN cote a cote ; claviers numeriques masques (saisie clavier). */
+      "#zeta-login-modal-overlay .zeta-pin-row{display:flex;gap:10px}" +
+      "#zeta-login-modal-overlay .zeta-pin-col{flex:1;min-width:0}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-group{display:flex;gap:4px;margin-bottom:0}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-group-label{font-size:.78rem;color:#bdbdbd;margin:8px 0 4px}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-box{width:auto!important;flex:1 1 0;min-width:0;height:38px;font-size:1.05rem;padding:4px 0;background:#101216!important;color:#fff!important;border:1px solid #3a3f45!important;border-radius:0!important;clip-path:polygon(4px 0,100% 0,100% calc(100% - 4px),calc(100% - 4px) 100%,0 100%,0 4px)}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-box:focus{border-color:#ff2a2a!important;outline:none;box-shadow:inset 0 0 0 1px #ff2a2a}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-keypad{display:none!important}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-actions{display:block}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-btn-primary{display:block!important;width:100%!important;background:linear-gradient(180deg,#e8112d,#a80000)!important;border:1px solid #ff2a2a!important;color:#fff!important;border-radius:0!important;padding:12px!important;font-size:1rem!important;font-weight:800!important;letter-spacing:.02em;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-btn:not(.fame-pin-btn-primary){background:transparent;color:#d8d8d8;border:1px solid #3a3f45;border-radius:0;padding:8px 12px}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-actions .fame-pin-btn:not(.fame-pin-btn-primary){width:100%;margin-top:8px}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-btn-small{padding:6px 10px!important;font-size:.82rem!important}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-status{margin:10px 0 0;font-size:.85rem;color:#ffd700}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-status.error{color:#ff8a80}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-note{font-size:.8rem;color:#9aa0a6;margin:8px 0 0}" +
+      "#zeta-login-modal-overlay #fame-pin .fame-pin-server-note{border:1px solid #b3261e;border-radius:0;padding:8px 10px;margin:0 0 10px;font-size:.85rem;background:rgba(179,38,30,.12)}" +
+      "#zeta-login-modal-overlay #fame-pin-logged-in{font-size:.85rem;color:#d8d8d8;margin:0 0 10px}" +
       "body.zeta-locked .tabstrip,body.zeta-locked .toolbar,body.zeta-locked #view,body.zeta-locked #drawer,body.zeta-locked #fame-nav-btn{display:none!important}" +
       "body.zeta-locked #zeta-login-modal-overlay{pointer-events:auto;opacity:1}";
     document.head.appendChild(s);
@@ -131,19 +233,31 @@
     overlay.id = "zeta-login-modal-overlay";
     overlay.hidden = true;
     overlay.innerHTML =
-      '<div class="zeta-login-modal" role="dialog" aria-modal="true" aria-labelledby="zeta-gate-title">' +
-      '<h3 id="zeta-gate-title"></h3><p class="zeta-login-lede"></p>' +
+      '<div class="zeta-login-frame"><div class="zeta-login-modal" role="dialog" aria-modal="true" aria-labelledby="zeta-gate-app">' +
+      '<button type="button" class="zeta-login-x" id="zeta-gate-close" aria-label="Fermer">&#10005;</button>' +
+      '<div class="zeta-login-brand">' + SVG_SHIELD + '<span>Fame Software</span></div>' +
+      '<div class="zeta-login-app" id="zeta-gate-app">BUNKERS OS ZETA</div>' +
+      '<p class="zeta-login-required" id="zeta-gate-required"></p>' +
       '<p class="zeta-login-status" id="zeta-gate-status" role="status" aria-live="polite"></p>' +
       '<div id="zeta-gate-pin-slot"></div>' +
-      '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">' +
-      '<button type="button" class="zeta-login-bigbtn zeta-login-bigbtn-primary" id="zeta-gate-retry"></button>' +
-      '<button type="button" class="zeta-login-bigbtn" id="zeta-gate-close"></button>' +
+      '<div class="zeta-links">' +
+      '<button type="button" class="zeta-link" id="zeta-gate-forgot-password"></button>' +
+      '<button type="button" class="zeta-link" id="zeta-gate-forgot-pin"></button>' +
+      '<button type="button" class="zeta-link" id="zeta-gate-reconnect"></button>' +
+      '</div>' +
+      '<p class="zeta-login-secure">' + SECURE_LINE + '</p>' +
       "</div></div>";
     document.body.appendChild(overlay);
-    overlay.querySelector("#zeta-gate-retry").addEventListener("click", function () { verify(true); });
     overlay.querySelector("#zeta-gate-close").addEventListener("click", function () {
       if (locked) { setStatus(t("closeBlocked"), true); setTimeout(function () { if (locked) openLogin(); }, 600); }
       else hideOverlay();
+    });
+    overlay.querySelector("#zeta-gate-reconnect").addEventListener("click", function () { verify(true); });
+    overlay.querySelector("#zeta-gate-forgot-password").addEventListener("click", function () { setStatus(t("forgotPasswordHint"), true); });
+    overlay.querySelector("#zeta-gate-forgot-pin").addEventListener("click", function () {
+      var fb = $("fame-pin-forgot-btn");
+      if (fb) fb.click(); /* fame-pin.js affiche le message de reinitialisation admin */
+      else setStatus(t("pinResetHint"), true);
     });
     overlay.addEventListener("click", function (ev) { if (ev.target === overlay && locked) setStatus(t("closeBlocked"), true); });
     return overlay;
@@ -156,16 +270,159 @@
   function applyLabels(mode) {
     var o = buildOverlay();
     reconnectMode = (mode === "reconnect");
-    if (reconnectMode) {
-      o.querySelector("#zeta-gate-title").textContent = t("reconnectTitle");
-      o.querySelector(".zeta-login-lede").textContent = t("reconnectLede");
-      o.querySelector("#zeta-gate-retry").textContent = t("reconnect");
-    } else {
-      o.querySelector("#zeta-gate-title").textContent = t("title");
-      o.querySelector(".zeta-login-lede").textContent = t("lede");
-      o.querySelector("#zeta-gate-retry").textContent = t("retry");
+    o.querySelector("#zeta-gate-required").textContent = t("loginRequired");
+    o.querySelector("#zeta-gate-close").setAttribute("aria-label", t("close"));
+    o.querySelector("#zeta-gate-reconnect").textContent = t("reconnect");
+    o.querySelector("#zeta-gate-forgot-password").textContent = t("forgotPassword");
+    o.querySelector("#zeta-gate-forgot-pin").textContent = t("forgotPin");
+    applyPinTexts();
+  }
+  /* Textes des elements poses dans la section #fame-pin (sans toucher au
+     mode reconnect : mountPinSection l'appelle separement). */
+  function applyPinTexts() {
+    var stay = $("zeta-stay-signed-in");
+    if (stay) { stay.checked = staySignedIn(); var lab = stay.parentNode.querySelector("span"); if (lab) lab.textContent = t("staySignedIn"); }
+    var tog = $("zeta-gate-signup-toggle");
+    var signup = $("fame-pin-create-account");
+    if (tog) tog.textContent = (signup && !signup.hidden) ? t("hideSignup") : t("createAccount");
+    var loginBtn = $("fame-pin-login-btn"); if (loginBtn) loginBtn.textContent = t("loginSubmit");
+    var verifyBtn = $("fame-pin-verify-btn"); if (verifyBtn) verifyBtn.textContent = t("verifyPinsSubmit");
+    var createBtn = $("fame-pin-create-account-btn"); if (createBtn) createBtn.textContent = t("createAccountSubmit");
+  }
+
+  /* ---------- amenagements compacts (poses a l'entree, retires a la sortie) ---------- */
+  function wrapField(input, iconSvg, withEye) {
+    if (!input || !input.parentNode) return;
+    var wrap = input.parentNode;
+    if (wrap.classList && wrap.classList.contains("zeta-field")) return;
+    var w = document.createElement("div");
+    w.className = "zeta-field" + (withEye ? " has-eye" : "");
+    wrap.insertBefore(w, input);
+    w.appendChild(input);
+    var ic = document.createElement("span");
+    ic.className = "zeta-field-icon";
+    ic.setAttribute("aria-hidden", "true");
+    ic.innerHTML = iconSvg;
+    w.insertBefore(ic, input);
+    if (withEye) {
+      var eye = document.createElement("button");
+      eye.type = "button";
+      eye.className = "zeta-eye";
+      eye.setAttribute("aria-label", t("showPassword"));
+      eye.setAttribute("aria-pressed", "false");
+      eye.innerHTML = SVG_EYE;
+      eye.addEventListener("click", function () {
+        var show = input.type === "password";
+        input.type = show ? "text" : "password";
+        eye.setAttribute("aria-pressed", show ? "true" : "false");
+        eye.className = "zeta-eye" + (show ? " on" : "");
+      });
+      w.appendChild(eye);
     }
-    o.querySelector("#zeta-gate-close").textContent = t("close");
+  }
+  function unwrapField(input) {
+    if (!input) return;
+    var w = input.parentNode;
+    if (w && w.classList && w.classList.contains("zeta-field")) {
+      w.parentNode.insertBefore(input, w);
+      w.parentNode.removeChild(w);
+    }
+  }
+  function layoutVerifyPins() {
+    var panel = $("fame-pin-verify");
+    if (!panel || panel.dataset.zetaPinCols === "1") return;
+    var labels = panel.querySelectorAll(".fame-pin-group-label");
+    var groups = panel.querySelectorAll(".fame-pin-group");
+    if (labels.length < 2 || groups.length < 2) return;
+    var row = document.createElement("div");
+    row.className = "zeta-pin-row";
+    var col1 = document.createElement("div"); col1.className = "zeta-pin-col";
+    var col2 = document.createElement("div"); col2.className = "zeta-pin-col";
+    col1.appendChild(labels[0]); col1.appendChild(groups[0]);
+    col2.appendChild(labels[1]); col2.appendChild(groups[1]);
+    var keypad = $("fame-pin-keypad-verify");
+    if (keypad) panel.insertBefore(row, keypad); else panel.appendChild(row);
+    row.appendChild(col1); row.appendChild(col2);
+    panel.dataset.zetaPinCols = "1";
+  }
+  function unlayoutVerifyPins() {
+    var panel = $("fame-pin-verify");
+    if (!panel || panel.dataset.zetaPinCols !== "1") return;
+    var row = panel.querySelector(".zeta-pin-row");
+    var keypad = $("fame-pin-keypad-verify");
+    if (row) {
+      var cols = [row.children[0], row.children[1]];
+      cols.forEach(function (col) {
+        if (!col) return;
+        while (col.firstChild) {
+          if (keypad) panel.insertBefore(col.firstChild, keypad);
+          else panel.insertBefore(col.firstChild, row);
+        }
+      });
+      row.parentNode.removeChild(row);
+    }
+    delete panel.dataset.zetaPinCols;
+  }
+  function compactifyPinSection() {
+    if (compactDone) return;
+    wrapField($("fame-pin-email"), SVG_PERSON, false);
+    wrapField($("fame-pin-password"), SVG_LOCK, true);
+    /* Case « Rester connecté » avant le bouton, comme sur l'image. */
+    var loginPanel = $("fame-pin-login");
+    var actions = loginPanel ? loginPanel.querySelector(".fame-pin-actions") : null;
+    if (loginPanel && actions && !$("zeta-stay-signed-in")) {
+      var lab = document.createElement("label");
+      lab.className = "zeta-stay";
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.id = "zeta-stay-signed-in";
+      cb.checked = staySignedIn();
+      cb.addEventListener("change", function () { lsSet(LS_STAY_SIGNED_IN, cb.checked ? "1" : "0"); });
+      var sp = document.createElement("span");
+      sp.textContent = t("staySignedIn");
+      lab.appendChild(cb); lab.appendChild(sp);
+      loginPanel.insertBefore(lab, actions);
+    }
+    /* Inscription repliee par defaut, avec separateur + bouton depliable. */
+    var signup = $("fame-pin-create-account");
+    if (signup && !$("zeta-gate-signup-toggle")) {
+      signupPrevHidden = !!signup.hidden;
+      signup.hidden = true;
+      var sep = document.createElement("hr");
+      sep.className = "zeta-sep";
+      sep.id = "zeta-gate-sep";
+      var tog = document.createElement("button");
+      tog.type = "button";
+      tog.className = "zeta-toggle";
+      tog.id = "zeta-gate-signup-toggle";
+      tog.setAttribute("aria-expanded", "false");
+      tog.textContent = t("createAccount");
+      tog.addEventListener("click", function () {
+        signup.hidden = !signup.hidden;
+        tog.setAttribute("aria-expanded", signup.hidden ? "false" : "true");
+        tog.textContent = signup.hidden ? t("createAccount") : t("hideSignup");
+        if (!signup.hidden) { var em = $("fame-pin-email-new"); if (em) em.focus(); }
+      });
+      signup.parentNode.insertBefore(sep, signup);
+      signup.parentNode.insertBefore(tog, signup);
+    }
+    layoutVerifyPins();
+    compactDone = true;
+  }
+  function restorePinSection() {
+    if (!compactDone) return;
+    unwrapField($("fame-pin-email"));
+    unwrapField($("fame-pin-password"));
+    var stay = $("zeta-stay-signed-in");
+    if (stay && stay.parentNode) stay.parentNode.parentNode.removeChild(stay.parentNode);
+    var tog = $("zeta-gate-signup-toggle");
+    if (tog && tog.parentNode) tog.parentNode.removeChild(tog);
+    var sep = $("zeta-gate-sep");
+    if (sep && sep.parentNode) sep.parentNode.removeChild(sep);
+    var signup = $("fame-pin-create-account");
+    if (signup) signup.hidden = signupPrevHidden;
+    unlayoutVerifyPins();
+    compactDone = false;
   }
 
   function mountPinSection() {
@@ -177,15 +434,18 @@
     }
     var slot = $("zeta-gate-pin-slot");
     if (slot && pinSection.parentNode !== slot) slot.appendChild(pinSection);
+    compactifyPinSection();
+    applyPinTexts();
   }
   function unmountPinSection() {
+    restorePinSection();
     if (pinSection && pinPlaceholder && pinPlaceholder.parentNode) pinPlaceholder.parentNode.insertBefore(pinSection, pinPlaceholder);
   }
 
   function openLogin() {
     buildOverlay(); applyLabels(); mountPinSection();
     overlay.hidden = false;
-    var email = $("fame-pin-email-new") || $("fame-pin-email");
+    var email = $("fame-pin-email") || $("fame-pin-email-new");
     if (email) setTimeout(function () { try { email.focus(); } catch (e) {} }, 100);
   }
   function hideOverlay() { if (overlay) overlay.hidden = true; }
@@ -259,11 +519,18 @@
      MANUELLE sinon (session connue mais plus active / delai d'1 h depasse),
      boite de connexion automatique actuelle pour un visiteur jamais connecte.
      En mode reconnexion, AUCUNE verification automatique n'est tentee :
-     seul le clic sur « Se reconnecter » relance la verification. */
+     seul le clic sur « Se reconnecter » relance la verification.
+     « Rester connecté » decoché : pas de reprise silencieuse a la
+     reouverture (reconnexion manuelle demandee) — la regle d'1 h reste
+     la limite haute dans tous les cas, jamais contournee. */
   function resumeOrReconnect() {
     var pin = pinApi();
     if (!pin || !pin.isLoggedIn) return;
     if (pin.isLoggedIn()) {
+      if (!staySignedIn()) {
+        if (pin && pin.isLoggedIn && pin.isLoggedIn() && pin.logout) { try { pin.logout(); } catch (e) {} }
+        lock("session-expired"); return;
+      }
       if (sessionKeptExpired()) {
         /* Session expiree : on efface le jeton local avant de verrouiller
            (comme expireSession/autoLogout des autres applications), sinon
@@ -294,6 +561,11 @@
       } else if (tries > 40) { clearInterval(timer); lock("server-down"); }
     }, 500);
     document.addEventListener("fame-pin:login", function () { setTimeout(function () { verify(true); }, 300); });
+    /* Apres verification / definition des PIN, re-verifier tout de suite
+       (au lieu d'attendre le prochain passage de l'intervalle 60 s) : la
+       boite se ferme des que le serveur valide l'acces. */
+    document.addEventListener("fame-pin:verified", function () { setTimeout(function () { verify(true); }, 300); });
+    document.addEventListener("fame-pin:pins-set", function () { setTimeout(function () { verify(true); }, 300); });
     document.addEventListener("fame-pin:logout", function () { var td = trusted(); if (td && td.handleLogoutEvent()) { setTimeout(function () { verify(true); }, 400); return; } clearSessionMarkers(); setTimeout(function () { verify(true); }, 400); });
     document.addEventListener("visibilitychange", function () {
       if (document.hidden || !verifiedOnce) return;
