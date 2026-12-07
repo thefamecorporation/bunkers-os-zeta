@@ -1,5 +1,17 @@
 /* fame-pin.js — double vérification par PIN (2e facteur)
- * Module client partagé des 6 applications Fame Software + 4 portails + 5 portails artistes (v1.2.0).
+ * Module client partagé des 6 applications Fame Software + 4 portails + 5 portails artistes (v1.2.1).
+ *
+ * v1.2.1 (2026-12-07, spec canonique comptes unifiés — TOUS les
+ *   utilisateurs, pas seulement le compte owner) : la connexion et la
+ *   création de compte (1er facteur) ne dépendent plus de la sonde PIN
+ *   (correctif v1.1.1 reporté sur la ligne v1.2.0 : setBusy() ne
+ *   désactive plus « Créer mon compte » / « Se connecter » quand la
+ *   sonde échoue ; seuls les boutons PIN restent conditionnés).
+ *   Refus serveur 409 already_connected affiché sur les deux parcours
+ *   de connexion (session unique par compte et par application, pour
+ *   tous les utilisateurs — commit local 7520e81, resté non poussé).
+ *   Ordre de la boîte : connexion en haut, inscription en dessous
+ *   (index.html : panneau « Se connecter » avant « Créer mon compte »).
  *
  * v1.1.1 (2026-12-05, demande Steve 10:24 EST) : suppression du doublon
  * de vérification — la saisie des PIN 1 + PIN 2 ne se fait PLUS QUE dans
@@ -148,6 +160,7 @@
       loginOkNoPin: "Connexion réussie. Définissez vos deux PIN (PIN 1 puis PIN 2, différents) avant toute action sensible.",
       loginOkPin: "Connexion réussie. Vérifiez vos deux PIN pour les actions sensibles.",
       loginFail: "Courriel ou mot de passe incorrect.",
+      alreadyConnected: "Ce compte est déjà connecté sur cette application.",
       pinsSet: "PIN 1 et PIN 2 définis (différents). Double vérification active.",
       pinsChanged: "PIN 1 et PIN 2 modifiés (PIN 1 ≠ PIN 2).",
       pinVerified: "PIN 1 et PIN 2 vérifiés (double vérification réussie). Session élevée : 15 minutes.",
@@ -222,6 +235,7 @@
       loginOkNoPin: "Signed in. Set your two PINs (PIN 1 then PIN 2, different) before any sensitive action.",
       loginOkPin: "Signed in. Verify your two PINs for sensitive actions.",
       loginFail: "Incorrect email or password.",
+      alreadyConnected: "This account is already signed in on this application.",
       pinsSet: "PIN 1 and PIN 2 set (different). Two-factor verification is active.",
       pinsChanged: "PIN 1 and PIN 2 changed (PIN 1 ≠ PIN 2).",
       pinVerified: "PIN 1 and PIN 2 verified (two-factor verification passed). Elevated session: 15 minutes.",
@@ -441,7 +455,20 @@
     }
   }
   function setBusy(busy) {
-    [els.createAccountBtn, els.loginBtn, els.setBtn, els.verifyBtn, els.resetBtn, els.elevateBtn].forEach(function (b) {
+    /* Correctif v1.2.1 (2026-12-07, spec canonique comptes unifiés,
+       pour TOUS les utilisateurs) : la connexion et la création de
+       compte (1er facteur, courriel + mot de passe) ne dépendent
+       JAMAIS de la sonde PIN (2e facteur). Avant, quand la sonde
+       /api/health échouait (enabled === false), « Créer mon compte »
+       et « Se connecter » étaient désactivés — et c'est la section
+       que le gate affiche dans sa boîte « Connexion requise » : le
+       formulaire disparaissait. Seuls les boutons PIN restent
+       désactivés quand la sonde dit que les PIN ne sont pas activés
+       côté serveur. */
+    [els.createAccountBtn, els.loginBtn].forEach(function (b) {
+      if (b) b.disabled = !!busy;
+    });
+    [els.setBtn, els.verifyBtn, els.resetBtn, els.elevateBtn].forEach(function (b) {
       if (b) b.disabled = !!busy || enabled === false;
     });
     if (modalEls && modalEls.verifyBtn) modalEls.verifyBtn.disabled = !!busy || enabled === false || !!lockedUntil;
@@ -709,7 +736,12 @@
       .catch(function (err) {
         password = wipe(password);
         if (els.password) els.password.value = "";
-        if (err && err.status === 429) {
+        if (err && err.status === 409) {
+          /* Session unique par compte (Steve, 2026-12-07, pour tous les
+             utilisateurs) : le serveur refuse une 2e connexion du même
+             compte sur cette application (409 already_connected). */
+          setStatus(t("alreadyConnected"), true);
+        } else if (err && err.status === 429) {
           if (err.lockedUntil) showLock(err.lockedUntil);
           setStatus(errMessage(err, "connexion"), true);
         } else if (err && err.status === 401) {
@@ -1416,7 +1448,12 @@
       .catch(function (err) {
         password = wipe(password);
         if (pwEl) pwEl.value = "";
-        if (err && err.status === 429) {
+        if (err && err.status === 409) {
+          /* Session unique par compte (Steve, 2026-12-07, pour tous les
+             utilisateurs) : le serveur refuse une 2e connexion du même
+             compte sur cette application (409 already_connected). */
+          setLoginStatus(t("alreadyConnected"), true);
+        } else if (err && err.status === 429) {
           if (err.lockedUntil) showLock(err.lockedUntil);
           setLoginStatus(errMessage(err, "connexion"), true);
         } else if (err && err.status === 401) {
