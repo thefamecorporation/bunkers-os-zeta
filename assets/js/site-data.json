@@ -1,0 +1,25 @@
+{
+  "id": "bunkers-os-zeta",
+  "name": "Bunkers OS Zeta",
+  "category": "application",
+  "url": "https://thefamecorporation.github.io/bunkers-os-zeta/",
+  "tagline": {
+    "fr": "Bunkers OS Zeta — Sovereign Secure Core.",
+    "en": "Bunkers OS Zeta — Sovereign Secure Core."
+  },
+  "status": "en ligne",
+  "updatedAt": "2026-12-08T02:40:35Z",
+  "source": "Page en ligne vérifiée 8 déc. 2026 (99,79 $ US en direct)",
+  "prices": [
+    {
+      "label": "Licence à vie",
+      "price": "99,79 $ US"
+    }
+  ],
+  "releases": [],
+  "counts": {},
+  "links": {},
+  "generatedAt": "2026-12-08T03:15:00-05:00",
+  "dataPath": "assets/js/site-data.json",
+  "repo": "thefamecorporation/bunkers-os-zeta"
+}
