@@ -61,6 +61,17 @@
  *   inscription, PIN cote a cote) sont poses par le gate dans la section
  *   #fame-pin quand elle entre dans la modale, et RETIRES quand elle en
  *   sort (unlock) : la page elle-meme n'est pas modifiee.
+ * - v1.3 (2026-12-08, Safe Browsing) : la boite de connexion n'apparait
+ *   plus a l'ouverture. La page s'ouvre sur un accueil neutre (section
+ *   #zeta-landing dans index.html) avec un bouton « Se connecter » ; la
+ *   section #fame-pin n'est plus dans le HTML servi — son balisage vit
+ *   dans assets/fame-pin-template.js, charge UNIQUEMENT apres le clic
+ *   (ensurePinSection), puis FamePin.init() est appele une fois. Sans
+ *   session, aucune modale ne s'ouvre a l'arrivee ; si une session est
+ *   deja active, l'application s'ouvre normalement sans boite.
+ *   LIMITE : le balisage du formulaire existe dans le fichier JS (chaine
+ *   de caracteres), mais il n'est ni dans le HTML servi, ni telecharge,
+ *   ni injecte dans le DOM avant le clic.
  */
 (function () {
   "use strict";
@@ -75,6 +86,7 @@
   var ACTIVITY_THROTTLE_MS = 30000;
   var lastActivityWrite = 0;
   var locked = true, verifiedOnce = false, overlay = null, pinSection = null, pinPlaceholder = null, reconnectMode = false;
+  var pinTemplateLoading = false, pinInitDone = false, pinPendingCbs = [];
 
   /* Phase 0.1 (2026-12-08) — sondage PIN allege : plus de minuteur fixe
      a 60 s vers le Worker (GET /api/pin/status). Onglet visible : la
@@ -133,6 +145,7 @@
       pinResetHint: "Seul l'administrateur (Steve) peut réinitialiser les PIN. Contactez-le par votre canal habituel : il réinitialisera vos PIN, puis vous pourrez en définir de nouveaux après connexion.",
       showPassword: "Afficher le mot de passe",
       loginSubmit: "Se connecter",
+      landingServerDown: "Le service de connexion ne répond pas pour le moment — réessayez dans un instant.",
       verifyPinsSubmit: "Vérifier mes PIN",
       createAccountSubmit: "Créer mon compte"
     },
@@ -154,6 +167,7 @@
       pinResetHint: "Only the administrator (Steve) can reset PINs. Contact him through your usual channel: he will reset your PINs, then you can set new ones after signing in.",
       showPassword: "Show password",
       loginSubmit: "Connect",
+      landingServerDown: "The sign-in service is not answering right now — please try again in a moment.",
       verifyPinsSubmit: "Verify my PINs",
       createAccountSubmit: "Create my account"
     }
@@ -256,6 +270,57 @@
       "body.zeta-locked .tabstrip,body.zeta-locked .toolbar,body.zeta-locked #view,body.zeta-locked #drawer,body.zeta-locked #fame-nav-btn{display:none!important}" +
       "body.zeta-locked #zeta-login-modal-overlay{pointer-events:auto;opacity:1}";
     document.head.appendChild(s);
+  }
+
+  /* ---------- section #fame-pin : injection paresseuse (v1.3) ----------
+     Le balisage du formulaire vit dans assets/fame-pin-template.js et
+     n'est charge qu'apres le clic sur « Se connecter » (ou une
+     reconnexion demandee) : aucun champ d'identifiant dans le HTML servi,
+     ni telecharge, ni injecte dans le DOM avant ce clic. */
+  function flushPinCbs(ok) {
+    var cbs = pinPendingCbs; pinPendingCbs = [];
+    cbs.forEach(function (cb) { try { cb(ok); } catch (e) {} });
+  }
+  function ensurePinSection(cb) {
+    if ($("fame-pin")) { if (cb) cb(true); return; }
+    if (cb) pinPendingCbs.push(cb);
+    if (pinTemplateLoading) return;
+    pinTemplateLoading = true;
+    var s = document.createElement("script");
+    s.src = "assets/fame-pin-template.js";
+    s.onload = function () {
+      pinTemplateLoading = false;
+      var tpl = window.FAME_PIN_TEMPLATE;
+      if (typeof tpl !== "string" || tpl.indexOf('id="fame-pin"') === -1) { flushPinCbs(false); return; }
+      var host = document.getElementById("toasts");
+      if (host && host.parentNode) host.parentNode.insertBefore(document.createRange().createContextualFragment(tpl), host);
+      else document.body.insertAdjacentHTML("beforeend", tpl);
+      if (!pinInitDone && window.FamePin && window.FamePin.init) {
+        try { window.FamePin.init({ app: APP }); pinInitDone = true; } catch (e) {}
+      }
+      flushPinCbs(!!(window.FamePin && pinInitDone));
+    };
+    s.onerror = function () { pinTemplateLoading = false; flushPinCbs(false); };
+    document.head.appendChild(s);
+  }
+  /* Formulaire « Verifier mon acces » du tiroir Bouclier : injecte
+     seulement apres deverrouillage, pour qu'aucun champ courriel ne
+     figure dans le HTML servi au visiteur anonyme. */
+  function injectRoleForm() {
+    if ($("role-form") || !$("role-form-slot")) return;
+    var slot = $("role-form-slot");
+    slot.innerHTML = '<form class="role-row" id="role-form"><input id="role-email" type="email" placeholder="votre@email.com" aria-label="Votre adresse e-mail" /><button class="btn" type="submit">Vérifier mon accès</button></form><div class="role-result" id="role-result"></div>';
+  }
+  /* Accueil neutre : visible tant que l'acces est verrouille (classe
+     zeta-locked posee dans le HTML). Aucune modale a l'arrivee. */
+  function showLanding() {
+    document.body.classList.add("zeta-locked");
+    setControlsDisabled(true);
+  }
+  function landingServerDown() {
+    showLanding();
+    var note = $("zeta-landing-note");
+    if (note) note.textContent = t("landingServerDown");
   }
 
   function buildOverlay() {
@@ -475,10 +540,14 @@
   }
 
   function openLogin() {
-    buildOverlay(); applyLabels(); mountPinSection();
-    overlay.hidden = false;
-    var email = $("fame-pin-email") || $("fame-pin-email-new");
-    if (email) setTimeout(function () { try { email.focus(); } catch (e) {} }, 100);
+    buildOverlay(); applyLabels();
+    ensurePinSection(function (ok) {
+      if (ok) mountPinSection();
+      else setStatus(t("serverDown"), true);
+      overlay.hidden = false;
+      var email = $("fame-pin-email") || $("fame-pin-email-new");
+      if (email) setTimeout(function () { try { email.focus(); } catch (e) {} }, 100);
+    });
   }
   function hideOverlay() { if (overlay) overlay.hidden = true; }
 
@@ -503,19 +572,23 @@
     setControlsDisabled(true);
     buildOverlay();
     if (reason === "session-expired") {
-      applyLabels("reconnect"); mountPinSection();
+      applyLabels("reconnect");
       setStatus(t("sessionExpired"), true);
     } else {
-      applyLabels(); mountPinSection();
+      applyLabels();
       setStatus(t(reason === "session-invalid" ? "sessionInvalid" : reason === "server-down" ? "serverDown" : "notLoggedIn"), true);
     }
-    overlay.hidden = false;
+    ensurePinSection(function (ok) {
+      if (ok) mountPinSection();
+      overlay.hidden = false;
+    });
   }
   function unlock() {
     locked = false;
     document.body.classList.remove("zeta-locked");
     setControlsDisabled(false);
     hideOverlay();
+    injectRoleForm();
     unmountPinSection();
     markHadSession();
     touchActivity(true);
@@ -561,20 +634,20 @@
     if (pin.isLoggedIn()) {
       if (!staySignedIn()) {
         if (pin && pin.isLoggedIn && pin.isLoggedIn() && pin.logout) { try { pin.logout(); } catch (e) {} }
-        lock("session-expired"); return;
+        showLanding(); return;
       }
       if (sessionKeptExpired()) {
         /* Session expiree : on efface le jeton local avant de verrouiller
            (comme expireSession/autoLogout des autres applications), sinon
            la modale n'affiche plus le formulaire de connexion. */
         if (pin && pin.isLoggedIn && pin.isLoggedIn() && pin.logout) { try { pin.logout(); } catch (e) {} }
-        lock("session-expired"); return;
+        showLanding(); return;
       }
       verify(true);
-    } else if (hadSession()) {
-      lock("session-expired");
     } else {
-      verify(true);
+      /* Visiteur anonyme ou session terminee : accueil neutre, la boite
+         de connexion n'apparait qu'apres le clic « Se connecter ». */
+      showLanding();
     }
   }
 
@@ -584,13 +657,15 @@
        le gate affiche la section #fame-pin dans sa propre modale. */
     try { window.sessionStorage.setItem("fame-login-skipped-v1", "1"); } catch (e) {}
     buildOverlay(); applyLabels();
+    var signinBtn = $("zeta-landing-signin");
+    if (signinBtn) signinBtn.addEventListener("click", function () { openLogin(); });
     var tries = 0;
     var timer = setInterval(function () {
       tries++;
       if (pinApi() && pinApi().isLoggedIn) {
         clearInterval(timer);
         resumeOrReconnect();
-      } else if (tries > 40) { clearInterval(timer); lock("server-down"); }
+      } else if (tries > 40) { clearInterval(timer); landingServerDown(); }
     }, 500);
     document.addEventListener("fame-pin:login", function () { setTimeout(function () { verify(true); }, 300); });
     /* Apres verification / definition des PIN, re-verifier tout de suite
