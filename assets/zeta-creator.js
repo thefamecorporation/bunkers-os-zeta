@@ -1,4 +1,4 @@
-/* Bunkers OS Zeta — fiche client (v1.3.57, staging).
+/* Bunkers OS Zeta — fiche client (v1.3.64, en ligne).
  *
  * Carte du client connecté, affichée dans le tiroir « Votre accès client »
  * (#drawer), juste après le bloc du code identifiant (#zeta-user-code).
