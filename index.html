@@ -158,7 +158,33 @@ body.zeta-locked #zeta-landing{display:flex;position:fixed;inset:0;z-index:8000;
 #zeta-landing .zeta-landing-foot a:hover{color:#ff2a2a}
 </style>
 <link rel="stylesheet" href="assets/bunker-protocol.css">
-</head><body class="zeta-locked"><section id="zeta-landing" aria-label="Bunkers OS Zeta">
+</head><body class="zeta-locked">
+<!-- DESIGN-FINAL START : modèle OMEGA AI (Steve, 2026-12-11) adapté Bunkers OS Zeta or/rouge -->
+<header id="df-top">
+  <div class="df-bar">
+    <span class="df-pin" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+    <span class="df-name">BUNKERS OS <span class="df-zeta">ZETA</span></span>
+    <span class="df-spacer"></span>
+    <button type="button" id="df-work-btn" aria-expanded="false">Travail</button>
+    <button type="button" id="df-menu-btn" aria-expanded="false">&#9776; Menu</button>
+  </div>
+  <nav class="df-apps" aria-label="Applications Fame Software"><a class="df-app" href="https://thefamecorporation.github.io/relay">Relay</a><a class="df-app" href="https://thefamecorporation.github.io/marketpulse">MarketPulse</a><a class="df-app" href="https://thefamecorporation.github.io/business-ultimum">Business Ultimum</a><a class="df-app df-app-current" href="https://thefamecorporation.github.io/bunkers-os-zeta">Bunkers OS</a><a class="df-app" href="https://thefamecorporation.github.io/wb1">WB1</a><a class="df-app" href="https://thefamecorporation.github.io/xchange">XchanGe</a></nav>
+  <div id="df-menu" hidden>
+    <button type="button" data-df-block="0">Mon compte</button>
+    <button type="button" data-df-block="1">Marchés en direct</button>
+    <button type="button" data-df-block="2">Accès rapide</button>
+    <button type="button" data-df-block="3">Écosystème Fame Software</button>
+    <button type="button" data-df-block="4">Nouveaux clients</button>
+    <button type="button" data-df-block="5">Confidentialité</button>
+    <button type="button" data-df-block="6">Analyseur de lien</button>
+    <button type="button" id="df-menu-shield">Bouclier Zeta</button>
+    <button type="button" id="df-menu-signin">Se connecter (PIN)</button>
+    <button type="button" id="df-menu-lang">Langue / Language</button>
+  </div>
+</header>
+<div id="df-work" hidden><p class="df-work-title">Interface de travail</p></div>
+<div id="df-chatbar"></div>
+<section id="zeta-landing" aria-label="Bunkers OS Zeta">
 <div class="zeta-landing-inner">
 <div class="zeta-landing-top">
 <span class="zeta-landing-brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Fame Software</span></span>
@@ -397,4 +423,79 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 </script>
 
 <!-- LOGIN-BOX-2026 END -->
+<style id="design-final-style">
+:root{--bg:#070707;--bg-deep:#050505;--surface:#141414;--surface-2:#0e0e0e;--ink:#f2f2f2;--ink-2:#cfcfcf;--muted:#9a9a9a;--line:#2b2b2b;--line-strong:#3d3d3d;--chip:#1c1c1c;--tab-active:#141414;--tab-idle:#0e0e0e}
+body{background:#050505;color:#f2f2f2}
+#df-top{position:sticky;top:0;z-index:900;background:#050505;border-bottom:1px solid #2b2b2b;padding:10px 14px 12px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.df-bar{display:flex;align-items:center;gap:12px;max-width:1100px;margin:0 auto}
+.df-pin{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:1.5px solid #f2b705;border-radius:10px;color:#f2b705;background:#141005;box-shadow:0 0 0 1px rgba(255,42,42,.35)}
+.df-pin svg{width:26px;height:26px}
+.df-name{font-size:clamp(20px,4vw,30px);font-weight:800;letter-spacing:.14em;color:#fff}
+.df-zeta{color:#f2b705}
+.df-spacer{flex:1}
+#df-work-btn,#df-menu-btn{background:#141414;color:#f2f2f2;border:1px solid #3d3d3d;border-radius:999px;padding:9px 18px;font:inherit;font-weight:700;cursor:pointer}
+#df-menu-btn{background:#f2f2f2;color:#050505;border-color:#f2f2f2}
+#df-work-btn:hover{border-color:#f2b705;color:#f2b705}
+.df-apps{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;max-width:1100px;margin:12px auto 0}
+.df-app{display:block;text-align:center;background:#1c1c1c;color:#f2f2f2;border:1px solid #2b2b2b;border-radius:10px;padding:12px 6px;font-weight:700;text-decoration:none;font-size:.95rem}
+.df-app:hover{border-color:#f2b705;color:#f2b705}
+.df-app-current{border-color:#ff2a2a;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,42,42,.5)}
+#df-menu{max-width:1100px;margin:12px auto 0;background:#0e0e0e;border:1px solid #2b2b2b;border-radius:12px;padding:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
+#df-menu[hidden]{display:none}
+#df-menu button{background:#141414;color:#f2f2f2;border:1px solid #2b2b2b;border-radius:8px;padding:11px 14px;font:inherit;font-weight:600;text-align:left;cursor:pointer}
+#df-menu button:hover{border-color:#f2b705;color:#f2b705}
+#df-work{max-width:1100px;margin:16px auto;padding:0 14px}
+#df-work[hidden]{display:none}
+.df-work-title{color:#f2b705;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:.85rem;margin:0 0 10px}
+#df-work .tabstrip,#df-work .toolbar{position:static}
+#df-work .block{margin-top:16px}
+#view .hero{max-width:1100px;margin:18px auto;padding:28px 22px;background:#0e0e0e;border:1px solid #2b2b2b;border-radius:16px;box-shadow:0 0 0 1px rgba(242,183,5,.15)}
+#view .notice{background:#1c1607!important;color:#f2e3b3!important;border:1px solid rgba(242,183,5,.55)}
+#view .prot{background:#10251a;color:#9fe8c0}
+#view .prot.off{background:#1c1c1c;color:#cfcfcf}
+#df-chatbar{position:sticky;bottom:0;z-index:900;background:#050505;border-top:1px solid #2b2b2b;padding:12px 14px}
+#df-chatbar .bigsearch{max-width:1100px;margin:0 auto;background:#141414;border:1.5px solid #3d3d3d}
+#df-chatbar .bigsearch:focus-within{border-color:#f2b705}
+#df-chatbar .bigsearch input{color:#f2f2f2;background:transparent}
+#df-chatbar .bigsearch button{background:linear-gradient(180deg,#e8112d,#a80000);color:#fff;border:1px solid #ff2a2a;font-weight:800}
+@media(max-width:820px){.df-apps{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:480px){.df-apps{grid-template-columns:repeat(2,1fr)}.df-name{letter-spacing:.06em}}
+</style>
+<script id="design-final-js">
+(function(){
+function init(){
+  var work=document.getElementById('df-work'), chat=document.getElementById('df-chatbar');
+  var view=document.getElementById('view');
+  if(!work||!chat||!view) return;
+  view.parentNode.insertBefore(work, view);
+  view.parentNode.insertBefore(chat, view.nextSibling);
+  // Interface de travail : chrome navigateur + suggestions + blocs
+  ['.tabstrip','.toolbar'].forEach(function(sel){var n=document.querySelector(sel); if(n) work.appendChild(n);});
+  var chips=document.querySelector('.hero .chips'); if(chips) work.appendChild(chips);
+  var blocks=Array.prototype.slice.call(document.querySelectorAll('#view .block'));
+  blocks.forEach(function(b){ work.appendChild(b); });
+  // Boîte de chat en bas : recherche/question OMEGA existante
+  var big=document.getElementById('bigsearch'); if(big) chat.appendChild(big);
+  var wbtn=document.getElementById('df-work-btn'), mbtn=document.getElementById('df-menu-btn'), menu=document.getElementById('df-menu');
+  function setWork(open){ work.hidden=!open; wbtn.setAttribute('aria-expanded', open?'true':'false'); }
+  wbtn.addEventListener('click',function(){ setWork(work.hidden); });
+  mbtn.addEventListener('click',function(){ menu.hidden=!menu.hidden; mbtn.setAttribute('aria-expanded', menu.hidden?'false':'true'); });
+  menu.querySelectorAll('[data-df-block]').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var b=blocks[parseInt(btn.getAttribute('data-df-block'),10)];
+      setWork(true); menu.hidden=true;
+      if(b) b.scrollIntoView({behavior:'smooth',block:'start'});
+    });
+  });
+  var shield=document.getElementById('df-menu-shield');
+  if(shield) shield.addEventListener('click',function(){ menu.hidden=true; var s=document.querySelector('.shield-btn'); if(s) s.click(); });
+  var signin=document.getElementById('df-menu-signin');
+  if(signin) signin.addEventListener('click',function(){ menu.hidden=true; var s=document.getElementById('zeta-landing-signin'); if(s) s.click(); });
+  var lang=document.getElementById('df-menu-lang');
+  if(lang) lang.addEventListener('click',function(){ var s=document.getElementById('zeta-lang-toggle'); if(s) s.click(); });
+}
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init); else init();
+})();
+</script>
+<!-- DESIGN-FINAL END -->
 </body></html>
